@@ -1,0 +1,13 @@
+# What to study after Milestone 01
+
+1. **App Router and React boundaries**: routes, layouts, metadata, server rendering, client components, and why hydration must reproduce the server's initial snapshot.
+2. **TypeScript and API contracts**: strict types, Pydantic response models, HTTP status codes, browser fetch, AbortController timeouts, and CORS origins.
+3. **Visual composition**: typographic scale, tracking, editorial serif/grotesk pairing, spacing, responsive grids, contrast, and restrained color systems. Read the design document alongside `globals.css`.
+4. **MotionValues**: `useScroll`, `useTransform`, springs, SVG path drawing, native sticky positioning, and how progress maps to four intentional states without a React update per scroll event.
+5. **Accessible interaction**: semantic HTML, visible keyboard focus, disabled actions, live status text, drawer focus management, `prefers-reduced-motion`, and `useSyncExternalStore` for hydration-safe media preferences.
+6. **FastAPI foundations**: application factories, lifespan resource cleanup, environment configuration, middleware, error redaction, correlation IDs, and liveness versus readiness.
+7. **SQLAlchemy and Alembic**: connection pools, engine lifecycle, declarative metadata, schema migration history, upgrades/downgrades, and why schema creation should not happen implicitly on startup.
+8. **Containers and networking**: images versus containers, Compose service names versus browser hostnames, Windows/WSL2 networking, named volumes, healthchecks, and startup dependencies.
+9. **Testing layers and CI**: isolated component/HTTP tests, real database checks, browser integration, dependency locks, lint/type/build gates, and what each kind of evidence does and does not prove.
+
+Start by tracing one real interaction: the workspace's connection indicator calls `/ready`, which opens a PostgreSQL connection and executes `SELECT 1`. Then trace the scroll section independently from page layout through MotionValues to the rendered panel styles.

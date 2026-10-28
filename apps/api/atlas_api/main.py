@@ -1,0 +1,101 @@
+import logging
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException
+
+from atlas_api.config import Settings, get_settings
+from atlas_api.database import make_engine
+
+logger = logging.getLogger("atlas.api")
+
+
+class Health(BaseModel):
+    status: str
+    service: str = "atlas-api"
+
+
+class Readiness(Health):
+    database: str
+
+
+def error_response(status: int, code: str, message: str, request: Request):
+    return JSONResponse(
+        status_code=status,
+        content={
+            "error": {"code": code, "message": message, "request_id": request.state.request_id}
+        },
+    )
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    engine = make_engine(settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        engine.dispose()
+
+    app = FastAPI(title="Atlas API", version="0.1.0", lifespan=lifespan)
+    app.state.engine = engine
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET"],
+        allow_headers=["Content-Type"],
+        expose_headers=["X-Request-ID"],
+    )
+
+    @app.middleware("http")
+    async def request_id(request: Request, call_next):
+        request.state.request_id = str(uuid4())
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("Unhandled request error: %s", request.state.request_id)
+            response = error_response(
+                500, "internal_error", "An unexpected error occurred", request
+            )
+        response.headers["X-Request-ID"] = request.state.request_id
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        return error_response(exc.status_code, "http_error", str(exc.detail), request)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        return error_response(422, "validation_error", "Invalid request parameters", request)
+
+    @app.get("/health", response_model=Health)
+    def health():
+        return Health(status="ok")
+
+    @app.get(
+        "/ready",
+        response_model=Readiness,
+        responses={503: {"description": "Dependency unavailable"}},
+    )
+    def ready(request: Request):
+        try:
+            with app.state.engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            logger.warning("Database readiness failed: %s", request.state.request_id)
+            return error_response(503, "database_unavailable", "Database is not ready", request)
+        return Readiness(status="ready", database="connected")
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,225 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowUpRight,
+  ArrowRight,
+  LayoutGrid,
+  Files,
+  MessageSquare,
+  Route,
+  ChartNoAxesCombined,
+  PanelLeftClose,
+  PanelLeft,
+  Compass,
+  FilePlus2,
+  Asterisk,
+} from "lucide-react";
+import { Brand } from "./brand";
+import { ConnectionStatus } from "./connection-status";
+export function Workspace() {
+  const [open, setOpen] = useState(false);
+  const sidebar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Keep this query aligned with the sidebar's CSS breakpoint. Closing the
+    // drawer also releases its scroll lock and keyboard trap on desktop.
+    const mobile = window.matchMedia("(max-width: 760px)");
+    function closeOnDesktop() {
+      if (!mobile.matches) setOpen(false);
+    }
+    mobile.addEventListener("change", closeOnDesktop);
+    return () => mobile.removeEventListener("change", closeOnDesktop);
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const elements = sidebar.current?.querySelectorAll<HTMLElement>(
+      "a[href], button:not(:disabled)",
+    );
+    const first = elements?.[0];
+    const last = elements?.[elements.length - 1];
+    first?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Tab") return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      document.body.style.overflow = previousOverflow;
+      // The trigger can be hidden after a resize or detached during navigation.
+      if (previous?.isConnected && previous.getClientRects().length > 0) {
+        previous.focus();
+      }
+    };
+  }, [open]);
+  return (
+    <div className="workspace flex min-h-svh">
+      <aside
+        ref={sidebar}
+        aria-label="Workspace sidebar"
+        className={`workspace-sidebar ${open ? "sidebar-open" : ""}`}
+      >
+        <div className="sidebar-brand">
+          <Brand />
+          <button
+            className="menu-button"
+            aria-label="Close workspace navigation"
+            onClick={() => setOpen(false)}
+          >
+            <PanelLeftClose size={20} />
+          </button>
+        </div>
+        <div className="workspace-label mono">
+          PERSONAL WORKSPACE <span>01</span>
+        </div>
+        <nav aria-label="Workspace navigation">
+          <Link
+            className="sidebar-link active"
+            href="/workspace"
+            aria-current="page"
+            onClick={() => setOpen(false)}
+          >
+            <LayoutGrid size={17} />
+            Overview
+            <span className="active-dot" />
+          </Link>
+          {[
+            { name: "Documents", icon: Files },
+            { name: "Ask Atlas", icon: MessageSquare },
+            { name: "Research runs", icon: Route },
+            { name: "Analytics", icon: ChartNoAxesCombined },
+          ].map(({ name, icon: Icon }) => (
+            <button key={name} className="sidebar-link" disabled>
+              <Icon size={17} />
+              {name}
+              <span className="upcoming">SOON</span>
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="foundation-note">
+            <Asterisk size={20} />
+            <span className="mono">
+              A FOUNDATION FOR
+              <br />
+              WHAT COMES NEXT.
+            </span>
+            <p>
+              You’re exploring Milestone 01. Research tools are still taking
+              shape.
+            </p>
+          </div>
+          <Link className="sidebar-link" href="/">
+            Back to Atlas <ArrowUpRight size={15} />
+          </Link>
+        </div>
+      </aside>
+      {open && (
+        <button
+          className="sidebar-scrim"
+          aria-label="Close workspace navigation"
+          onClick={() => setOpen(false)}
+        />
+      )}
+      <div className="workspace-body">
+        <header className="workspace-header">
+          <div>
+            <button
+              className="mobile-sidebar-button"
+              aria-label="Open workspace navigation"
+              aria-expanded={open}
+              onClick={() => setOpen(true)}
+            >
+              <PanelLeft size={20} />
+            </button>
+            <span className="muted">Workspace</span>
+            <span className="breadcrumb-slash">/</span>
+            <span>Overview</span>
+          </div>
+          <span className="version-badge mono">FOUNDATION / V0.1</span>
+        </header>
+        <main id="main" className="workspace-main">
+          <div className="workspace-page-heading">
+            <div>
+              <span className="eyebrow">YOUR FIELD OF DISCOVERY</span>
+              <h1>
+                A fresh perspective
+                <br />
+                starts here<span className="accent">.</span>
+              </h1>
+              <p>Make space for your next great question.</p>
+            </div>
+            <div className="workspace-compass" aria-hidden="true">
+              <Compass size={64} strokeWidth={0.6} />
+              <span className="mono">N / 001</span>
+            </div>
+          </div>
+          <div className="overview-toolbar">
+            <h2>Workspace overview</h2>
+            <span className="mono">
+              <span className="status-dot" /> FOUNDATION PREVIEW
+            </span>
+          </div>
+          <section className="empty-state" aria-labelledby="empty-title">
+            <div className="empty-map" aria-hidden="true">
+              <div className="empty-cross cross-one" />
+              <div className="empty-cross cross-two" />
+              <div className="empty-circle">
+                <FilePlus2 size={34} strokeWidth={1} />
+              </div>
+              <span className="empty-orbit" />
+            </div>
+            <span className="eyebrow">UNEXPLORED TERRITORY</span>
+            <h2 id="empty-title">
+              Every discovery starts
+              <br />
+              with a first source.
+            </h2>
+            <p>
+              Your future home for documents, connected ideas,
+              <br className="desktop-break" /> and answers grounded in evidence.
+            </p>
+            <button className="button disabled-upload" disabled>
+              <FilePlus2 size={16} /> Add your first source{" "}
+              <span className="mono">COMING SOON</span>
+            </button>
+            <span className="empty-note">
+              Document ingestion arrives in a future milestone.
+            </span>
+          </section>
+          <div className="workspace-lower grid">
+            <section className="next-chapter">
+              <span className="eyebrow">BUILT ONE CHAPTER AT A TIME</span>
+              <h3>The map is just beginning.</h3>
+              <p>
+                Document intelligence, grounded answers, and research workflows
+                are on the horizon. Explore the thinking behind Atlas.
+              </p>
+              <Link className="text-link" href="/#approach">
+                Discover the approach <ArrowRight size={15} />
+              </Link>
+            </section>
+            <section className="system-panel">
+              <span className="eyebrow">SYSTEM CONNECTION</span>
+              <ConnectionStatus />
+            </section>
+          </div>
+          <footer className="workspace-footer mono">
+            <span>ATLAS / KNOWLEDGE IN CONTEXT</span>
+            <span>NO SOURCES YET. ENDLESS POSSIBILITIES.</span>
+          </footer>
+        </main>
+      </div>
+    </div>
+  );
+}

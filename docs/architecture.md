@@ -1,0 +1,26 @@
+# Foundation architecture
+
+```mermaid
+flowchart LR
+  Browser[Browser: landing / workspace] -->|GET /ready, explicit CORS| API[FastAPI]
+  API -->|SQLAlchemy + psycopg: SELECT 1| DB[(PostgreSQL 17)]
+  Migration[Alembic one-shot service] -->|versioned migrations| DB
+  Next[Next.js App Router] -->|HTML + React assets| Browser
+```
+
+## Request and process boundaries
+Next.js serves both routes; browser-only state is confined to client components. Public product copy and conceptual diagrams distinguish future features from implemented functions. The only live application request is workspace readiness. The API origin is a public browser URL, configured at frontend build/dev-server time.
+
+FastAPI is constructed by a factory so tests can inject settings. Pydantic Settings loads `ATLAS_` environment variables, validates a PostgreSQL psycopg URL and explicit CORS origins. SQLAlchemy owns a lazily connecting pool, uses pre-ping and a three-second connection timeout, and disposes it at shutdown. Sync handlers run in FastAPI's thread pool; blocking database work does not run on the async event loop.
+
+`GET /health` is process liveness and never queries the database. `GET /ready` checks PostgreSQL using `SELECT 1`; failure is a 503 with a safe structured error. Successful health/readiness responses use Pydantic contracts. Errors contain `code`, `message`, and a generated request ID, also returned in `X-Request-ID`. Internal errors are logged server-side without leaking credentials. Responses are not cached.
+
+Alembic owns schema evolution. The first revision is intentionally empty: only Alembic's version table exists. The declarative Base is the metadata registry for future modules. Nothing creates tables implicitly on startup. Compose runs migrations once after the database healthcheck and before the API starts.
+
+## Later milestones
+Domain modules can add models to Base and use explicit session dependencies with request-scoped transactions when needed. Document ingestion and background work will require their own lifecycle and error semantics. Retrieval, model providers, evaluation, and observability should be introduced behind clear service interfaces when authorized. There is currently no upload, auth, queue, model service, or AI endpoint.
+
+## Operational limits
+Local-only stack with example credentials and loopback ports; public deployment requires a separate security and operations milestone. No automatic retry/heartbeat, authentication, rate limiting, secret manager, persistent observability, or database failover is implied. `SELECT 1` verifies connectivity, not migration currency or domain-level health. Healthcheck timing and failed migration startup behavior are explicit in Compose.
+
+Windows native database connections use 127.0.0.1 explicitly to avoid IPv6 localhost resolution against an IPv4-only published Docker port. Migrations have a five-second connection timeout; API readiness uses three seconds.

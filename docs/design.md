@@ -1,0 +1,35 @@
+# Atlas visual system
+
+## Direction
+An editorial field journal for a future research practice. Oversized typography establishes the voice; fine rules, coordinates, indexing, and restrained node diagrams provide precision. Cartography is used to explain relationships. All map nodes are conceptual illustrations, explicitly labeled, not fabricated application data.
+
+## Tokens
+| Role | Value |
+| --- | --- |
+| Ground | `#151714` |
+| Quiet surface | `#1a1d18` |
+| Main ink | `#f1f0e8` |
+| Secondary text | `#a4aa9d` |
+| Rules | `#34392f` |
+| Accent | `#d5ef76` |
+
+Warm near-white is used for primary text. Chartreuse is controlled: source connections, calls to action, tiny status marks, and one closing editorial block. Muted text retains readable contrast; decorative lower-contrast map lines are not content.
+
+## Typography and composition
+Arial/Helvetica gives a deliberately neutral modern grotesk with very tight large-heading tracking. Georgia italic supplies expressive editorial contrast. Cascadia Code/SF Mono/Consolas labels carry coordinates, section indices, and status. These system families avoid third-party requests, layout shifts from remote fonts, and network-dependent builds.
+
+Desktop gutters are 4.5%; mobile gutters are 6%. Major sections use 70–90px vertical spacing; labels, rules, and details follow a 4/8px rhythm. Editorial features are horizontal rows, not a repetitive card grid. Containers stop at 1600px. The workspace uses smaller text, denser spacing, restrained surfaces, and a fixed 232px sidebar; at 760px it becomes a dismissible navigation drawer.
+
+## Motion
+Motion for React drives staggered hero text with 0.8–1 second transitions and a single easing curve `[.22,1,.36,1]`. The hero's SVG connections draw in, while bounded pointer motion uses spring-driven transforms. There is no continuous timer or particle loop.
+
+The workflow occupies 360vh with a native sticky panel. `useScroll` measures section progress. Four overlapping panels use `useTransform` to map quarters of that progress into opacity and small vertical translations. A left-origin scale transform draws the progress rule. The diagram changes meaningfully from sources to extraction to connections to answers. Scroll does not trigger React state updates or hijack native scrolling.
+
+Reduced motion disables entrance/pointer movement and presents all four story panels in normal flow. CSS also provides this behavior before hydration. Buttons have restrained border/background transitions and directional icon movement; no excessive bounce or glow. Meaningful interaction states use text as well as color.
+
+## Accessible patterns
+Semantic headings, native links/buttons, visible focus outlines, skip navigation, live connection status, mobile navigation names and expansion state, and native disabled upcoming actions. The workspace makes availability explicit; visitors can always navigate back to the conceptual roadmap. No fictional account, avatar, analytics, or generated answer is shown.
+
+Panel opacity is derived through a callback MotionValue, which keeps inactive panels fully hidden across browser scroll-timeline implementations. Short phone viewports use tighter typography and diagrams; very short viewports present the narrative in normal flow so every stage remains readable.
+
+Focus rings inherit a surface-specific color: chartreuse on dark surfaces and dark ink inside the chartreuse closing section. The map caption uses the existing muted-text token, providing 7.57:1 contrast against the base background. The workspace closes its mobile drawer when crossing the 760px breakpoint into desktop; closing or unmounting restores the prior inline overflow value and removes the focus trap. Focus returns to the trigger only while it remains connected and visible.

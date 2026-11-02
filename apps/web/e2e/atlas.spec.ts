@@ -1,4 +1,7 @@
+import { mockSession } from "./session-fixture";
 import { test, expect } from "@playwright/test";
+test.beforeEach(async ({ page }) => { await mockSession(page); });
+
 test("landing, scroll narrative, and workspace are usable", async ({
   page,
   isMobile,
@@ -101,7 +104,7 @@ test("workspace renders a confirmed readiness response", async ({ page }) => {
     }),
   );
   await page.goto("/workspace");
-  await expect(page.getByRole("status")).toHaveText("All systems connected");
+  await expect(page.locator(".system-panel").getByRole("status")).toHaveText("All systems connected");
 });
 
 test("live workspace reaches FastAPI and PostgreSQL", async ({ page }) => {
@@ -110,5 +113,5 @@ test("live workspace reaches FastAPI and PostgreSQL", async ({ page }) => {
     "Enable when the full local stack is running",
   );
   await page.goto("/workspace");
-  await expect(page.getByRole("status")).toHaveText("All systems connected");
+  await expect(page.locator(".system-panel").getByRole("status")).toHaveText("All systems connected");
 });

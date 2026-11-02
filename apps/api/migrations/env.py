@@ -17,6 +17,11 @@ if context.is_offline_mode():
     )
     with context.begin_transaction():
         context.run_migrations()
+elif config.attributes.get("connection") is not None:
+    connection = config.attributes["connection"]
+    context.configure(connection=connection, target_metadata=target_metadata)
+    with context.begin_transaction():
+        context.run_migrations()
 else:
     engine = create_engine(
         get_settings().database_url, poolclass=pool.NullPool, connect_args={"connect_timeout": 5}

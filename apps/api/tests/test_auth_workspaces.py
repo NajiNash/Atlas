@@ -258,3 +258,51 @@ def test_workspace_validation_and_cannot_supply_owner(context):
         {"name": "x", "role": "owner"},
     ]:
         assert client.post("/workspaces", headers=HEADERS, json=body).status_code == 422
+
+
+def test_production_cookie_and_simple_request_rejected(context):
+    client, _, app = context
+    settings = Settings(
+        _env_file=None,
+        environment="production",
+        cookie_secure=True,
+        cors_origins=["https://atlas.example"],
+    )
+    production = create_app(settings)
+    production.state.engine.dispose()
+    production.state.engine = app.state.engine
+    production.dependency_overrides[database] = app.dependency_overrides[database]
+    with TestClient(production, base_url="https://atlas.example") as secure:
+        response = secure.post(
+            "/auth/register",
+            headers={"Origin": "https://atlas.example", "X-Atlas-CSRF": "1"},
+            json={"email": "secure@example.com", "password": PASSWORD},
+        )
+        assert response.status_code == 201
+        cookie = response.headers["set-cookie"]
+        assert "__Host-atlas_session=" in cookie and "Secure" in cookie
+        assert "HttpOnly" in cookie and "Path=/" in cookie and "Domain=" not in cookie
+        assert secure.get("/auth/me").status_code == 200
+    response = client.post(
+        "/auth/login",
+        headers={**HEADERS, "Content-Type": "text/plain"},
+        content='{"email":"person@example.com"}',
+    )
+    assert response.status_code == 403
+
+
+def test_throttle_window_recovers(context):
+    from atlas_api.models import AuthRateLimit
+
+    client, db, _ = context
+    for _ in range(11):
+        response = client.post(
+            "/auth/login",
+            headers=HEADERS,
+            json={"email": "person@example.com", "password": "wrong"},
+        )
+    assert response.status_code == 429
+    for counter in db.scalars(select(AuthRateLimit)):
+        counter.window_start = now() - timedelta(minutes=16)
+    db.commit()
+    assert register(client).status_code == 201

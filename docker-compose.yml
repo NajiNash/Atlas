@@ -23,6 +23,8 @@ services:
       ATLAS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-atlas}:${POSTGRES_PASSWORD:-atlas_local}@db:5432/${POSTGRES_DB:-atlas}
       ATLAS_CORS_ORIGINS: ${ATLAS_CORS_ORIGINS:-["http://localhost:3000"]}
       ATLAS_ENVIRONMENT: ${ATLAS_ENVIRONMENT:-development}
+      ATLAS_COOKIE_SECURE: ${ATLAS_COOKIE_SECURE:-false}
+      ATLAS_SESSION_HOURS: ${ATLAS_SESSION_HOURS:-168}
     depends_on:
       db:
         condition: service_healthy
@@ -54,6 +56,7 @@ services:
       dockerfile: infra/web.Dockerfile
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      ATLAS_API_INTERNAL_URL: http://api:8000
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

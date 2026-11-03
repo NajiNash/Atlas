@@ -13,3 +13,4 @@ test-results/
 *.tsbuildinfo
 *.egg-info/
 *.egg/
+.tmp/

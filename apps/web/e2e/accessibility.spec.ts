@@ -1,4 +1,7 @@
+import { mockSession } from "./session-fixture";
 import { expect, test } from "@playwright/test";
+test.beforeEach(async ({ page }) => { await mockSession(page); });
+
 
 function luminance(color: string) {
   const channels = color
@@ -105,7 +108,7 @@ test("drawer releases scroll and focus locks across resize, close, and navigatio
   await page.getByRole("link", { name: "Back to Atlas", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(
-    page.getByRole("link", { name: "Discover the approach" }),
+    page.getByRole("button", { name: "Log out" }),
   ).toBeFocused();
 
   await page.setViewportSize({ width: 390, height: 844 });

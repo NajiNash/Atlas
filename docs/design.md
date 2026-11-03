@@ -33,3 +33,7 @@ Semantic headings, native links/buttons, visible focus outlines, skip navigation
 Panel opacity is derived through a callback MotionValue, which keeps inactive panels fully hidden across browser scroll-timeline implementations. Short phone viewports use tighter typography and diagrams; very short viewports present the narrative in normal flow so every stage remains readable.
 
 Focus rings inherit a surface-specific color: chartreuse on dark surfaces and dark ink inside the chartreuse closing section. The map caption uses the existing muted-text token, providing 7.57:1 contrast against the base background. The workspace closes its mobile drawer when crossing the 760px breakpoint into desktop; closing or unmounting restores the prior inline overflow value and removes the focus trap. Focus returns to the trigger only while it remains connected and visible.
+
+## M02 account and workspace surfaces
+
+Login and registration continue the charcoal/chartreuse palette, Georgia italic editorial accents, system typography, thin rules and mono labels. The landing page and its map/scroll animations are preserved. Account identity and workspace controls sit above the existing empty-source state; no fake documents or analytics appear. The mobile drawer retains its resize/cleanup behavior. Native labeled inputs/selects receive visible focus outlines; deletion uses a native modal dialog with focus containment, Escape/cancel, and name confirmation. New forms introduce no animation, so M01 reduced-motion behavior remains intact.

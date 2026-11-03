@@ -5,7 +5,7 @@ from atlas_api.config import Settings
 
 
 class Base(DeclarativeBase):
-    """Future domain models register metadata here; no speculative tables."""
+    """Domain metadata; Alembic owns schema creation and changes."""
 
 
 def make_engine(settings: Settings):

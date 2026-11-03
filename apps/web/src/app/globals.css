@@ -43,7 +43,9 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--focus-ring, var(--accent));
   outline-offset: 6px;
 }
@@ -1721,5 +1723,216 @@ p {
   }
   .scroll-hint {
     display: none;
+  }
+}
+
+/* M02 continues Atlas's editorial typography and restrained workspace surfaces. */
+.auth-page {
+  min-height: 100svh;
+  padding: 32px clamp(22px, 5vw, 88px);
+}
+.auth-page > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.auth-layout {
+  max-width: 1360px;
+  margin: 100px auto 64px;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: clamp(48px, 8vw, 140px);
+  align-items: center;
+}
+.auth-intro h1 {
+  font-size: clamp(48px, 5.8vw, 88px);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+  margin: 32px 0;
+}
+.auth-intro h1 em {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  color: var(--accent, #d5ef76);
+}
+.auth-intro p {
+  max-width: 440px;
+  color: #a4aa9d;
+  font-size: 18px;
+  line-height: 1.7;
+  margin-bottom: 48px;
+}
+.auth-card {
+  border: 1px solid #3b4036;
+  padding: clamp(24px, 4vw, 48px);
+}
+.auth-card h2 {
+  font-size: 30px;
+  letter-spacing: -0.04em;
+  margin: 20px 0 32px;
+}
+.auth-card form,
+.confirm-dialog form {
+  display: flex;
+  flex-direction: column;
+}
+.auth-card label,
+.workspace-manager label {
+  display: block;
+  font-size: 13px;
+  color: #f1f0e8;
+  margin: 18px 0 10px;
+}
+.auth-card input,
+.workspace-manager input,
+.workspace-manager select {
+  background: #1d201b;
+  color: #f1f0e8;
+  border: 1px solid #626a59;
+  border-radius: 0;
+  padding: 14px;
+  font: inherit;
+  min-width: 0;
+  width: 100%;
+}
+.auth-card .button {
+  margin-top: 24px;
+  justify-content: space-between;
+}
+.field-help {
+  color: #a4aa9d;
+  font-size: 13px;
+  line-height: 1.65;
+  margin-top: 12px;
+}
+.form-error {
+  color: #ffbcb0;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 16px 0;
+}
+.auth-switch {
+  margin: 28px 0;
+  font-size: 14px;
+  color: #a4aa9d;
+}
+.auth-switch a {
+  color: #d5ef76;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.session-loading {
+  min-height: 100svh;
+  display: grid;
+  place-content: center;
+  gap: 24px;
+  padding: 32px;
+}
+.workspace-manager {
+  border-top: 1px solid #3b4036;
+  border-bottom: 1px solid #3b4036;
+  padding: 28px 0;
+  margin: 38px 0;
+}
+.workspace-manager h2 {
+  font-size: 25px;
+  letter-spacing: -0.035em;
+  margin: 28px 0 16px;
+}
+.account-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+}
+.account-email {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.account-row > div {
+  min-width: 0;
+}
+.account-row > .text-link {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 44px;
+  font-size: 13px;
+}
+.workspace-details {
+  padding-bottom: 24px;
+  border-bottom: 1px solid #3b4036;
+}
+.workspace-form-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.workspace-form-row input {
+  flex: 1 1 220px;
+}
+.workspace-form-row .button {
+  flex-shrink: 0;
+}
+.workspace-manager .text-link {
+  cursor: pointer;
+}
+.workspace-manager button:disabled,
+.auth-card button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.workspace-manager .danger-action {
+  color: #ffbcb0;
+  font-size: 13px;
+}
+.confirm-dialog {
+  color: #f1f0e8;
+  background: #151714;
+  border: 1px solid #626a59;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 32px;
+  margin: auto;
+  max-height: calc(100svh - 32px);
+  overflow-y: auto;
+}
+.confirm-dialog::backdrop {
+  background: rgb(0 0 0 / 0.75);
+}
+.confirm-dialog h2 {
+  margin-top: 0;
+}
+.confirm-dialog p {
+  overflow-wrap: anywhere;
+}
+.confirm-dialog .workspace-form-row {
+  margin-top: 24px;
+  justify-content: space-between;
+}
+@media (max-width: 760px) {
+  .auth-layout {
+    grid-template-columns: 1fr;
+    margin-top: 56px;
+    gap: 40px;
+  }
+  .auth-intro h1 {
+    font-size: clamp(44px, 10vw, 68px);
+  }
+  .auth-intro p {
+    font-size: 16px;
+    margin-bottom: 24px;
+  }
+  .auth-intro > .mono {
+    display: none;
+  }
+  .account-row {
+    align-items: flex-start;
+  }
+  .workspace-form-row {
+    align-items: stretch;
+  }
+  .workspace-form-row .button {
+    justify-content: center;
   }
 }

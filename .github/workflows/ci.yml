@@ -19,7 +19,12 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - run: docker compose up --build -d api
       - run: npm run test:e2e
+        env:
+          ATLAS_INTEGRATION: "1"
+      - run: docker compose logs --tail 100 api db
+        if: failure()
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -44,6 +49,7 @@ jobs:
         working-directory: apps/api
     env:
       ATLAS_DATABASE_URL: postgresql+psycopg://atlas:atlas_local@localhost:5432/atlas
+      ATLAS_TEST_DATABASE_URL: postgresql+psycopg://atlas:atlas_local@localhost:5432/atlas
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

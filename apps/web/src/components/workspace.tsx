@@ -17,7 +17,9 @@ import {
 } from "lucide-react";
 import { Brand } from "./brand";
 import { ConnectionStatus } from "./connection-status";
-export function Workspace() {
+import { WorkspaceManager } from "./workspace-manager";
+import type { CurrentUser } from "./atlas-api";
+export function Workspace({ user }: { user?: CurrentUser }) {
   const [open, setOpen] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -80,7 +82,7 @@ export function Workspace() {
           </button>
         </div>
         <div className="workspace-label mono">
-          PERSONAL WORKSPACE <span>01</span>
+          PERSONAL WORKSPACES <span>02</span>
         </div>
         <nav aria-label="Workspace navigation">
           <Link
@@ -115,7 +117,7 @@ export function Workspace() {
               WHAT COMES NEXT.
             </span>
             <p>
-              You’re exploring Milestone 01. Research tools are still taking
+              You’re exploring Milestone 02. Research tools are still taking
               shape.
             </p>
           </div>
@@ -146,7 +148,7 @@ export function Workspace() {
             <span className="breadcrumb-slash">/</span>
             <span>Overview</span>
           </div>
-          <span className="version-badge mono">FOUNDATION / V0.1</span>
+          <span className="version-badge mono">WORKSPACES / V0.2</span>
         </header>
         <main id="main" className="workspace-main">
           <div className="workspace-page-heading">
@@ -164,6 +166,7 @@ export function Workspace() {
               <span className="mono">N / 001</span>
             </div>
           </div>
+          {user && <WorkspaceManager user={user} />}
           <div className="overview-toolbar">
             <h2>Workspace overview</h2>
             <span className="mono">

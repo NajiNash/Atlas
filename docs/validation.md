@@ -1,3 +1,33 @@
+# M02 verification — 2026-11-02
+
+The results below were executed locally for M02; the M01 evidence later in this file is historical.
+
+| Check | Actual result |
+| --- | --- |
+| Backend pytest (Python 3.13, real PostgreSQL) | **31 passed** natively and in Docker, no skips; one upstream Starlette/httpx deprecation warning |
+| Ruff | Passed |
+| Frontend component tests | **14 passed** |
+| ESLint / strict TypeScript | Passed |
+| Playwright Chromium desktop + mobile emulation, `ATLAS_INTEGRATION=1` | **18 passed**, no skips |
+| Production build, standard Turbopack in Node 22 Docker | Passed |
+| Native Windows production build with `--webpack` | Passed (before the final session-expiration copy change; final source verified in Docker) |
+| Docker Compose image builds and coordinated startup | Passed, existing PostgreSQL volume retained |
+| Alembic upgrade + schema drift check | Passed on the application database |
+| Alembic upgrade/check/downgrade to M01/re-upgrade | Passed inside a unique temporary PostgreSQL test schema |
+| Real PostgreSQL readiness + M02 schema smoke script | Passed natively and in final Docker rerun |
+| npm production audit | **0 vulnerabilities** |
+| Full npm development dependency audit | **16 moderate findings**, involving minimatch/ESLint and dependent lint tooling; no high/critical findings |
+
+Backend tests include normalization, duplicate/invalid registration, Argon2id, safe invalid-login errors, session digest/cookie policy, expiration/revocation/logout, fixed-window throttling/recovery, CSRF, CRUD, confirmation, validation, cross-user isolation, owner/member policy and production configuration. Temporary test schemas use Alembic and are removed without resetting the working database.
+
+M01 browser regressions isolate account/session responses and continue to verify the landing page, map caption contrast, closing CTA focus, scroll panels, reduced motion, mobile drawer cleanup, navigation, overflow, disabled sources and readiness. Separate M02 browser workflows use the real Next.js proxy, FastAPI and PostgreSQL: registration, HttpOnly cookies, creation/rename, reload and logout/login persistence, anonymous/cross-account denial, confirmation/deletion, and a revoked-session redirect. Screenshots of account forms, workspaces and deletion dialogs were inspected at desktop/mobile sizes. The mobile logout control was adjusted after review to prevent wrapping. Test accounts and failed-run workspaces may remain in the local database; screenshots/traces are ignored by Git.
+
+Failures found and resolved during verification: a cookie-domain collision in the HTTP test fixture; missing jsdom dialog methods in the component fixture; browser navigation/assertion races (registration form readiness and Next.js's extra route-announcer alert); and the old M01 smoke script's assertion that only Alembic's table exists. The smoke script now checks the M02 metadata tables. The local Windows default Turbopack build failed during child-process startup, both inside and outside the sandbox; the supported Linux Docker build passed, and Windows webpack also passed. No security check was disabled to resolve these failures.
+
+Warnings/limits: Starlette's test adapter deprecation, Playwright NO_COLOR/FORCE_COLOR notices and Motion's expected reduced-motion diagnostic remain non-blocking. Native Python 3.15 is unsupported; checks used the project's Python 3.13 virtual environment. Development audit findings remain unresolved because the suggested automatic fixes downgrade major framework/lint packages. No physical devices, Safari/Firefox, public deployment or accessibility certification are claimed. See [M02 security and operational limits](auth-workspaces.md). Remote CI status is reported separately at delivery.
+
+---
+
 # Milestone 01 verification
 
 Verified locally on Windows 11 with Docker Desktop Linux containers on 2026-10-27. Remote GitHub Actions has been configured but has not been run from this workspace.
@@ -50,7 +80,7 @@ The native database URL uses `127.0.0.1` to avoid Windows IPv6 `localhost` resol
 - No public deployment, physical-device testing, Safari/Firefox run, formal accessibility audit, or remote CI run is claimed.
 - The Compose stack serves the frontend in development mode. Source is copied into images; use native development for hot reload and rebuild Compose after changes.
 - Backend status is a point-in-time readiness check with manual recheck, not continuous monitoring.
-- AI features, uploads, authentication, analytics, and background jobs remain intentionally unimplemented. No domain data is present.
+- This M01 snapshot predates M02. AI features, uploads, analytics, and background jobs remain unimplemented; authentication and workspace domain data now exist as described above.
 
 Final visual review also checked 320px phone, 820px tablet, and 1440px desktop widths. The story regression test verifies both the active panel and zero opacity for all inactive panels; this caught and resolved a native scroll-timeline interpolation overlap.
 

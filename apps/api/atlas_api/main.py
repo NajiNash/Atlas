@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException
 
 from atlas_api.config import Settings, get_settings
 from atlas_api.database import make_engine
+from atlas_api.routes import router
 
 logger = logging.getLogger("atlas.api")
 
@@ -44,8 +45,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         engine.dispose()
 
-    app = FastAPI(title="Atlas API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Atlas API", version="0.2.0", lifespan=lifespan)
     app.state.engine = engine
+    app.state.settings = settings
+    app.include_router(router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -59,9 +62,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def request_id(request: Request, call_next):
         request.state.request_id = str(uuid4())
         try:
-            response = await call_next(request)
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and (
+                request.headers.get("origin") not in settings.cors_origins
+                or request.headers.get("x-atlas-csrf") != "1"
+                or request.headers.get("content-type", "").split(";")[0] != "application/json"
+            ):
+                response = error_response(403, "csrf_rejected", "Request origin rejected", request)
+            else:
+                response = await call_next(request)
         except Exception:
-            logger.exception("Unhandled request error: %s", request.state.request_id)
+            logger.error("Unhandled request error: %s", request.state.request_id)
             response = error_response(
                 500, "internal_error", "An unexpected error occurred", request
             )

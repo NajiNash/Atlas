@@ -11,3 +11,7 @@
 9. **Testing layers and CI**: isolated component/HTTP tests, real database checks, browser integration, dependency locks, lint/type/build gates, and what each kind of evidence does and does not prove.
 
 Start by tracing one real interaction: the workspace's connection indicator calls `/ready`, which opens a PostgreSQL connection and executes `SELECT 1`. Then trace the scroll section independently from page layout through MotionValues to the rendered panel styles.
+
+## M02 reading path
+
+Trace registration from `auth-form.tsx` through the allowlisted Next.js route handler to FastAPI `routes.py`, Argon2id hashing and a digested session in `security.py`. Then follow one workspace read and one cross-user rejection through PostgreSQL memberships and the canonical owner check. Read [M02 contracts](auth-workspaces.md) alongside the isolated-schema PostgreSQL tests. Compare a browser-held HttpOnly cookie, its database digest, CSRF request-shape defenses, and password hashing: they serve different purposes.

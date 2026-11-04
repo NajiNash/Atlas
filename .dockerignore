@@ -10,3 +10,8 @@
 **/.ruff_cache
 **/*.egg-info
 **/*.tsbuildinfo
+**/.atlas-storage
+**/.env
+**/.env.*.local
+Atlas-M01.zip
+.tmp

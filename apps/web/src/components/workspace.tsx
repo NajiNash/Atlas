@@ -82,7 +82,7 @@ export function Workspace({ user }: { user?: CurrentUser }) {
           </button>
         </div>
         <div className="workspace-label mono">
-          PERSONAL WORKSPACES <span>02</span>
+          PERSONAL WORKSPACES <span>03</span>
         </div>
         <nav aria-label="Workspace navigation">
           <Link
@@ -95,8 +95,14 @@ export function Workspace({ user }: { user?: CurrentUser }) {
             Overview
             <span className="active-dot" />
           </Link>
+          <a
+            className="sidebar-link"
+            href="#source-library"
+            onClick={() => setOpen(false)}
+          >
+            <Files size={17} /> Source library
+          </a>
           {[
-            { name: "Documents", icon: Files },
             { name: "Ask Atlas", icon: MessageSquare },
             { name: "Research runs", icon: Route },
             { name: "Analytics", icon: ChartNoAxesCombined },
@@ -148,7 +154,7 @@ export function Workspace({ user }: { user?: CurrentUser }) {
             <span className="breadcrumb-slash">/</span>
             <span>Overview</span>
           </div>
-          <span className="version-badge mono">WORKSPACES / V0.2</span>
+          <span className="version-badge mono">SOURCES / V0.3</span>
         </header>
         <main id="main" className="workspace-main">
           <div className="workspace-page-heading">
@@ -166,47 +172,18 @@ export function Workspace({ user }: { user?: CurrentUser }) {
               <span className="mono">N / 001</span>
             </div>
           </div>
-          {user && <WorkspaceManager user={user} />}
-          <div className="overview-toolbar">
-            <h2>Workspace overview</h2>
-            <span className="mono">
-              <span className="status-dot" /> FOUNDATION PREVIEW
-            </span>
-          </div>
-          <section className="empty-state" aria-labelledby="empty-title">
-            <div className="empty-map" aria-hidden="true">
-              <div className="empty-cross cross-one" />
-              <div className="empty-cross cross-two" />
-              <div className="empty-circle">
-                <FilePlus2 size={34} strokeWidth={1} />
-              </div>
-              <span className="empty-orbit" />
-            </div>
-            <span className="eyebrow">UNEXPLORED TERRITORY</span>
-            <h2 id="empty-title">
-              Every discovery starts
-              <br />
-              with a first source.
-            </h2>
-            <p>
-              Your future home for documents, connected ideas,
-              <br className="desktop-break" /> and answers grounded in evidence.
-            </p>
-            <button className="button disabled-upload" disabled>
-              <FilePlus2 size={16} /> Add your first source{" "}
-              <span className="mono">COMING SOON</span>
-            </button>
-            <span className="empty-note">
-              Document ingestion arrives in a future milestone.
-            </span>
-          </section>
+          {user ? (
+            <WorkspaceManager user={user} emptyLibrary={<EmptyLibrary />} />
+          ) : (
+            <EmptyLibrary />
+          )}
           <div className="workspace-lower grid">
             <section className="next-chapter">
               <span className="eyebrow">BUILT ONE CHAPTER AT A TIME</span>
               <h3>The map is just beginning.</h3>
               <p>
-                Document intelligence, grounded answers, and research workflows
-                are on the horizon. Explore the thinking behind Atlas.
+                Source extraction is available. Grounded answers and research
+                workflows are on the horizon. Explore the thinking behind Atlas.
               </p>
               <Link className="text-link" href="/#approach">
                 Discover the approach <ArrowRight size={15} />
@@ -219,10 +196,53 @@ export function Workspace({ user }: { user?: CurrentUser }) {
           </div>
           <footer className="workspace-footer mono">
             <span>ATLAS / KNOWLEDGE IN CONTEXT</span>
-            <span>NO SOURCES YET. ENDLESS POSSIBILITIES.</span>
+            <span>SOURCE LIBRARY / 03</span>
           </footer>
         </main>
       </div>
     </div>
+  );
+}
+
+function EmptyLibrary() {
+  return (
+    <>
+      <div className="overview-toolbar">
+        <h2>Workspace overview</h2>
+        <span className="mono">
+          <span className="status-dot" /> SOURCE INDEX
+        </span>
+      </div>
+      <section
+        id="source-library"
+        className="empty-state"
+        aria-labelledby="empty-title"
+      >
+        <div className="empty-map" aria-hidden="true">
+          <div className="empty-cross cross-one" />
+          <div className="empty-cross cross-two" />
+          <div className="empty-circle">
+            <FilePlus2 size={34} strokeWidth={1} />
+          </div>
+          <span className="empty-orbit" />
+        </div>
+        <span className="eyebrow">UNEXPLORED TERRITORY</span>
+        <h2 id="empty-title">
+          Every discovery starts
+          <br />
+          with a first source.
+        </h2>
+        <p>
+          Create or select a workspace to start adding PDFs and public webpages.
+        </p>
+        <button className="button disabled-upload" disabled>
+          <FilePlus2 size={16} /> Add your first source{" "}
+          <span className="mono">SELECT WORKSPACE</span>
+        </button>
+        <span className="empty-note">
+          Each workspace keeps its own source library.
+        </span>
+      </section>
+    </>
   );
 }

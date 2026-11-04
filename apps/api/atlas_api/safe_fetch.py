@@ -19,6 +19,7 @@ from atlas_api.ingestion_errors import IngestionError
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 REDIRECTS = {301, 302, 303, 307, 308}
 GLOBAL_IPV6 = ipaddress.ip_network("2000::/3")
+AZURE_PLATFORM = ipaddress.ip_address("168.63.129.16")
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
@@ -43,7 +44,12 @@ def blocked() -> IngestionError:
 
 def public_address(value: str) -> Address:
     address = ipaddress.ip_address(value)
-    if not address.is_global or address.is_multicast or address.is_reserved:
+    if (
+        address == AZURE_PLATFORM
+        or not address.is_global
+        or address.is_multicast
+        or address.is_reserved
+    ):
         raise blocked()
     if isinstance(address, ipaddress.IPv6Address) and (
         address not in GLOBAL_IPV6 or address.ipv4_mapped or address.sixtofour or address.teredo

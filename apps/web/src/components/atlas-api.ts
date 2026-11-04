@@ -22,7 +22,10 @@ export async function atlasApi<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
+  const multipart = body instanceof FormData;
+  const timeout = AbortSignal.timeout(multipart ? 60000 : 12000);
   const response = await fetch(`/api/atlas${path}`, {
     method,
     credentials: "same-origin",
@@ -30,9 +33,15 @@ export async function atlasApi<T>(
     headers:
       method === "GET"
         ? {}
-        : { "Content-Type": "application/json", "X-Atlas-CSRF": "1" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
+        : multipart
+          ? { "X-Atlas-CSRF": "1" }
+          : { "Content-Type": "application/json", "X-Atlas-CSRF": "1" },
+    body: multipart
+      ? body
+      : body === undefined
+        ? undefined
+        : JSON.stringify(body),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok) {
     const data = await response.json().catch(() => null);

@@ -82,6 +82,7 @@ def test_chunk_offsets_and_overlap_are_reproducible():
         "http://127.0.0.1/",
         "http://10.1.2.3/",
         "http://169.254.169.254/",
+        "http://168.63.129.16/",
         "http://[::1]/",
         "http://[::ffff:127.0.0.1]/",
         "http://[64:ff9b::7f00:1]/",
@@ -176,6 +177,10 @@ def test_transport_pins_dns_and_limits_body_and_deadline(http_server, monkeypatc
         return Destination(f"http://{host}:{http_server}{path}", host, http_server, None)
 
     peers = [ip_address("127.0.0.1")]
+    alternate = Destination(f"http://127.0.0.1:{http_server}/", "127.0.0.1", http_server, peers[0])
+    with pytest.raises(IngestionError) as exc:
+        transfer(alternate, [ip_address("93.184.216.34")], 1024, monotonic() + 3)
+    assert exc.value.code == "fetch_failed"
     response = transfer(destination("/"), peers, 1024, monotonic() + 3)
     assert response.body == b"<p>controlled</p>"
     with pytest.raises(IngestionError) as exc:

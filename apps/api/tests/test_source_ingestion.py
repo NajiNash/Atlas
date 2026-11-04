@@ -393,3 +393,27 @@ def test_killed_rq_worker_recovers_from_stale_claim(context):
     assert client.get(path).json()["status"] == "ready"
     assert client.get(path).json()["attempts"] == 2
     assert len(client.get(path + "/chunks").json()["items"]) == 1
+
+
+def test_workspace_and_processing_capacity(context):
+    client, engine, settings, delivery, workspace = context
+    settings.max_pending_sources = 1
+    first = upload(client, workspace, pdf_bytes("First document"))
+    assert first.status_code == 202
+    assert upload(client, workspace, pdf_bytes("Pending limit")).status_code == 409
+    another = client.post("/workspaces", headers=HEADERS, json={"name": "Other workspace"}).json()[
+        "id"
+    ]
+    second = upload(client, another, pdf_bytes("Other document"))
+    assert second.status_code == 202
+    first_id = UUID(first.json()["id"])
+    second_id = UUID(second.json()["id"])
+    job = claim(engine, settings, first_id, 1)
+    assert job is not None
+    assert claim(engine, settings, second_id, 1) is None
+    result = Extracted([Segment("First document", 1)], "application/pdf")
+    assert publish(engine, job, result, chunk_text(result.segments, 1200, 150))
+    run(delivery)
+    assert client.get(source_url(another, second_id)).json()["status"] == "ready"
+    settings.max_workspace_sources = 1
+    assert upload(client, workspace, pdf_bytes("Total limit")).status_code == 409

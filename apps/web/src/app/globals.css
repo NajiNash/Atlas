@@ -1936,3 +1936,249 @@ p {
     justify-content: center;
   }
 }
+
+/* M03 source index */
+.source-library {
+  display: grid;
+  gap: 1.25rem;
+  margin: 2.25rem 0;
+  padding-block: 1.65rem;
+  border-block: 1px solid var(--line);
+  scroll-margin-top: 5rem;
+}
+
+.library-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.library-heading h2 {
+  margin: 0.4rem 0;
+  font-size: clamp(2rem, 4.5vw, 3.5rem);
+  letter-spacing: -0.055em;
+  line-height: 1;
+}
+
+.library-heading h3,
+.library-heading p,
+.source-entry h3,
+.source-dialog p {
+  overflow-wrap: anywhere;
+}
+
+.library-intake {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.library-intake form {
+  display: grid;
+  gap: 0.65rem;
+  align-content: start;
+  min-width: 0;
+  padding: clamp(0.9rem, 2.4vw, 1.5rem);
+}
+
+.library-intake form + form {
+  border-inline-start: 1px solid var(--line);
+}
+
+.library-intake label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 600;
+}
+
+.library-intake label svg {
+  color: var(--accent);
+}
+
+.library-intake input {
+  width: 100%;
+  min-height: 44px;
+  min-width: 0;
+  padding: 0.6rem 0.7rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid #60685a;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.library-intake input::placeholder {
+  color: var(--muted);
+}
+
+.library-intake input::file-selector-button {
+  margin-inline-end: 0.6rem;
+  padding: 0.3rem 0.5rem;
+  color: var(--bg);
+  background: var(--accent);
+  border: 0;
+  font: inherit;
+}
+
+.library-intake .button {
+  justify-self: start;
+  margin-top: 0.2rem;
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.library-intake .button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg);
+}
+
+.library-intake .button:disabled,
+.source-library button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.library-intake .field-help,
+.source-entry .field-help {
+  margin: 0;
+}
+
+.library-status {
+  min-height: 1.3rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.library-empty {
+  display: grid;
+  gap: 0.55rem;
+  padding: 2rem clamp(1rem, 4vw, 2.5rem);
+  border: 1px dashed #60685a;
+  background: radial-gradient(ellipse at top right, #252b1e, transparent 65%);
+}
+
+.library-empty h3,
+.source-preview h3 {
+  font:
+    normal clamp(1.45rem, 3vw, 2.1rem) Georgia,
+    serif;
+}
+
+.source-list,
+.excerpt-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.source-entry {
+  display: grid;
+  grid-template-columns: minmax(2rem, 3.3rem) minmax(0, 1fr) auto;
+  gap: 0.85rem;
+  align-items: start;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.source-number,
+.source-type {
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+}
+
+.source-info {
+  display: grid;
+  min-width: 0;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.source-info h3 {
+  font-size: clamp(1rem, 2.3vw, 1.35rem);
+}
+
+.source-state {
+  padding: 0.32rem 0.55rem;
+  border: 1px solid #60685a;
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+}
+
+.source-state-ready {
+  color: var(--accent);
+  border-color: #718044;
+}
+
+.source-state-failed,
+.source-actions .danger-action {
+  color: #ffada0;
+}
+
+.source-actions,
+.library-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 1rem;
+}
+
+.source-library .text-link {
+  min-height: 44px;
+}
+
+.source-preview {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border: 1px solid #718044;
+  background: var(--panel);
+}
+
+.excerpt-list li {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.excerpt-list p {
+  margin-top: 0.55rem;
+  max-width: 75ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.source-dialog h3 {
+  margin-bottom: 0.8rem;
+  font-size: 1.4rem;
+}
+
+@media (max-width: 660px) {
+  .library-intake {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .library-intake form + form {
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .library-heading {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+
+  .source-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.55rem;
+  }
+
+  .source-number {
+    display: none;
+  }
+}

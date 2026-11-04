@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
@@ -12,6 +13,32 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000"]
     session_hours: int = Field(default=168, ge=1, le=720)
     cookie_secure: bool = False
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    source_storage: Path = Path(".atlas-storage")
+    pdf_max_bytes: int = Field(default=20 * 1024**2, ge=1024, le=20 * 1024**2)
+    pdf_max_pages: int = Field(default=200, ge=1, le=200)
+    html_max_bytes: int = Field(default=5 * 1024**2, ge=1024, le=5 * 1024**2)
+    url_max_redirects: int = Field(default=5, ge=0, le=5)
+    url_timeout_seconds: int = Field(default=30, ge=1, le=30)
+    extracted_max_chars: int = Field(default=2_000_000, ge=100, le=2_000_000)
+    chunk_chars: int = Field(default=1200, ge=200, le=4000)
+    chunk_overlap: int = Field(default=150, ge=0, le=500)
+    job_timeout_seconds: int = Field(default=180, ge=5, le=300)
+    recovery_interval_seconds: int = Field(default=5, ge=1, le=60)
+    max_processing_jobs: int = Field(default=1, ge=1, le=8)
+    max_pending_sources: int = Field(default=10, ge=1, le=50)
+    max_workspace_sources: int = Field(default=100, ge=1, le=500)
+    max_source_attempts: int = Field(default=5, ge=1, le=10)
+    orphan_retention_seconds: int = Field(default=3600, ge=120, le=86400)
+
+    @model_validator(mode="after")
+    def ingestion_settings(self) -> "Settings":
+        if self.chunk_overlap >= self.chunk_chars // 2:
+            raise ValueError("Chunk overlap must be less than half the chunk size")
+        redis = urlsplit(self.redis_url)
+        if redis.scheme not in {"redis", "rediss"} or not redis.hostname:
+            raise ValueError("Use a Redis connection URL")
+        return self
 
     @property
     def cookie_name(self) -> str:

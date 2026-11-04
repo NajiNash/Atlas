@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(default=150, ge=0, le=500)
     job_timeout_seconds: int = Field(default=180, ge=5, le=300)
     recovery_interval_seconds: int = Field(default=5, ge=1, le=60)
+    max_concurrent_uploads: int = Field(default=4, ge=1, le=12)
     max_processing_jobs: int = Field(default=1, ge=1, le=8)
     max_pending_sources: int = Field(default=10, ge=1, le=50)
     max_workspace_sources: int = Field(default=100, ge=1, le=500)

@@ -1,15 +1,11 @@
 """Real PostgreSQL contracts, isolated in a temporary schema; never SQLite."""
 
-import os
 from datetime import timedelta
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from atlas_api.config import Settings
@@ -20,36 +16,6 @@ from atlas_api.security import digest
 
 HEADERS = {"Origin": "http://localhost:3000", "X-Atlas-CSRF": "1"}
 PASSWORD = "a unique research passphrase"
-
-
-@pytest.fixture(scope="module")
-def engine():
-    url = os.environ.get("ATLAS_TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set ATLAS_TEST_DATABASE_URL to run real PostgreSQL integration tests")
-    admin = create_engine(url)
-    schema = "atlas_test_" + uuid4().hex
-    with admin.begin() as connection:
-        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
-    engine = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
-    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
-    config.set_main_option("script_location", str(Path(__file__).parents[1] / "migrations"))
-    try:
-        with engine.begin() as connection:
-            config.attributes["connection"] = connection
-            command.upgrade(config, "head")
-            assert "users" in inspect(connection).get_table_names()
-            command.check(config)
-            command.downgrade(config, "0001_foundation")
-            assert "users" not in inspect(connection).get_table_names()
-            command.upgrade(config, "head")
-        yield engine
-    finally:
-        engine.dispose()
-        # Only this fixture's uniquely generated test schema is removed.
-        with admin.begin() as connection:
-            connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-        admin.dispose()
 
 
 @pytest.fixture

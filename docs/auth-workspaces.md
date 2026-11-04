@@ -51,7 +51,7 @@ HTTP development only. With `true`, the cookie is Secure and named
 Secure cookies and HTTPS allowed origins. Changing cookie mode requires logging
 in again. Cookies are not an encryption or TLS substitute.
 
-State-changing requests, including login and registration, require all three:
+M02 state-changing requests, including login and registration, require all three:
 
 - Exact `Origin` membership in `ATLAS_CORS_ORIGINS` (no wildcard or null origin).
 - `Content-Type: application/json`.
@@ -71,6 +71,8 @@ proxy intentionally shares an address cap; it does not trust user-supplied IPs.
 This is conservative local protection, not distributed bot/DDoS protection. The
 fixed-window design allows bursts at a window boundary and can temporarily block
 a targeted account. Production needs a reviewed trusted-proxy/edge rate-limit policy.
+
+M03 adds a constrained multipart upload route with the same Origin and CSRF header checks. See [M03 upload security](m03-ingestion.md#pdf-intake-and-extraction).
 
 ## Schema and authorization
 

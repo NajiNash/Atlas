@@ -37,3 +37,11 @@ Focus rings inherit a surface-specific color: chartreuse on dark surfaces and da
 ## M02 account and workspace surfaces
 
 Login and registration continue the charcoal/chartreuse palette, Georgia italic editorial accents, system typography, thin rules and mono labels. The landing page and its map/scroll animations are preserved. Account identity and workspace controls sit above the existing empty-source state; no fake documents or analytics appear. The mobile drawer retains its resize/cleanup behavior. Native labeled inputs/selects receive visible focus outlines; deletion uses a native modal dialog with focus containment, Escape/cancel, and name confirmation. New forms introduce no animation, so M01 reduced-motion behavior remains intact.
+
+## M03 source index
+
+The library follows the existing workspace selector. Owners see two compact intake
+forms, and members see the source list and plaintext excerpts. An indexed list
+pairs type, title and metadata with a text status label. Excerpts preserve page
+references and focus their heading on open. Deletion uses a native dialog. The
+form grid stacks on narrow screens and long titles, URLs, and excerpts wrap.

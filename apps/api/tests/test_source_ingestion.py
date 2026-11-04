@@ -164,6 +164,21 @@ def test_multipart_csrf_limits_and_session_expiration(context):
     settings.pdf_max_bytes = 1024
     assert upload(client, workspace, b"%PDF-1.7" + b"a" * 1024).status_code == 413
     assert upload(client, workspace, b"%PDF-1.7" + b"a" * 70000).status_code == 413
+    streamed = iter(
+        [
+            b'--atlas\r\nContent-Disposition: form-data; name="file"; filename="large.pdf"\r\n'
+            b"Content-Type: application/pdf\r\n\r\n%PDF-1.7" + b"x" * 35000,
+            b"x" * 35000 + b"\r\n--atlas--\r\n",
+        ]
+    )
+    assert (
+        client.post(
+            path + "/upload",
+            headers={**HEADERS, "Content-Type": "multipart/form-data; boundary=atlas"},
+            content=streamed,
+        ).status_code
+        == 413
+    )
     assert not list(settings.source_storage.iterdir())
     with Session(engine) as db, db.begin():
         for item in db.scalars(select(AuthSession)):
@@ -285,6 +300,9 @@ def test_queued_active_and_workspace_deletion_cleanup(context, monkeypatch):
         UUID(upload(client, workspace, pdf_bytes(name), f"{name}.pdf").json()["id"])
         for name in ["active", "queued", "cascade"]
     ]
+    completed = claim(engine, settings, cascaded, 1)
+    result = Extracted([Segment("Completed source", 1)], "application/pdf")
+    assert publish(engine, completed, result, chunk_text(result.segments, 1200, 150))
     job = claim(engine, settings, active, 1)
     for uid in [active, queued]:
         assert (
@@ -325,6 +343,7 @@ def test_queued_active_and_workspace_deletion_cleanup(context, monkeypatch):
     assert delivery.count == 0
     with Session(engine) as db:
         assert all(db.get(SourceCleanup, uid) is None for uid in [active, queued, cascaded])
+        assert db.scalar(select(func.count()).select_from(SourceChunk)) == 0
 
 
 def test_orphan_sweep_removes_only_unowned_aged_files(context):

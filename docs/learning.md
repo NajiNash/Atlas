@@ -15,3 +15,16 @@ Start by tracing one real interaction: the workspace's connection indicator call
 ## M02 reading path
 
 Trace registration from `auth-form.tsx` through the allowlisted Next.js route handler to FastAPI `routes.py`, Argon2id hashing and a digested session in `security.py`. Then follow one workspace read and one cross-user rejection through PostgreSQL memberships and the canonical owner check. Read [M02 contracts](auth-workspaces.md) alongside the isolated-schema PostgreSQL tests. Compare a browser-held HttpOnly cookie, its database digest, CSRF request-shape defenses, and password hashing: they serve different purposes.
+
+## M03 reading path
+
+1. Follow the upload from `source-library.tsx` through the same-origin route and `source_routes.py`.
+2. Trace streamed byte limits, the browser multipart boundary, and Starlette spooling.
+3. Read `source_storage.py` for generated names, hashing, atomic rename and orphan ownership locks.
+4. Read `ingestion_queue.py` and `ingestion_worker.py` for Redis delivery and RQ JSON arguments.
+5. Follow the transaction boundaries in `ingestion_jobs.py` from claim to atomic publication.
+6. Compare Redis job IDs with PostgreSQL leases and generations to understand duplicate delivery.
+7. Read `source_extract.py` and `source_text.py` for deterministic extraction and chunks.
+8. Trace page numbers and cleaned-text offsets through `source_models.py` and the excerpt route.
+9. Review `safe_fetch.py` and the pinned-transport tests for redirect and DNS-rebinding defenses.
+10. Walk through the Alembic cleanup trigger and `ingestion_recovery.py` for crash repair and deletion.

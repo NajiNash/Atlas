@@ -4,7 +4,7 @@
 
 Atlas is an AI knowledge and research platform, being built one milestone at a time. Milestone 01 established the visual identity and technical foundation. Milestone 02 adds email/password accounts, server-side sessions, and persistent personal workspaces while preserving the public site, motion, and accessible workspace shell.
 
-Document ingestion, semantic search, AI answers, citations, agents, and analytics are **planned, not implemented**. The public workflow is explicitly a conceptual preview. The workspace has no fabricated collections, activity, or responses.
+Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Semantic search, AI answers, citations, agents, and analytics remain planned. The public workflow is explicitly a conceptual preview. The workspace has no fabricated collections, activity, or responses.
 
 ## Run on Windows 11
 
@@ -15,7 +15,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up --build
 ```
 
-The first build downloads dependencies. Compose waits for PostgreSQL, runs `alembic upgrade head`, starts the API, then starts Next.js. Visit:
+The first build downloads dependencies. Compose waits for PostgreSQL, applies Alembic migrations, and starts the API and Next.js. Redis, the RQ worker, and reconciliation handle background ingestion. Visit:
 
 - Website: http://localhost:3000
 - Register: http://localhost:3000/register
@@ -32,9 +32,15 @@ docker compose run --rm migrate alembic current
 docker compose down
 ```
 
-The named database volume persists after `down`. Never remove it to resolve startup or migration failures. Ports 3000, 8000, and 5432 must be available. The Compose stack is for local development; it has M02 authentication but no TLS termination or public-deployment hardening.
+The database, Redis and source storage volumes persist after `down`. Never remove them to resolve startup or migration failures. Ports 3000, 8000, and 5432 must be available. The Compose stack is for local development; it includes authentication and source ingestion for local use.
 
 ## Native development with hot reload
+
+For M03, run the API, worker, recovery, Redis and storage in Compose. To
+hot-reload the frontend, stop the Compose web service and run `npm run dev`
+with the backend services running. The fully native API steps below are useful
+for account/workspace development. PDF ingestion needs a worker and shared
+storage, which the standard Compose setup provides.
 
 Use Node.js 22 LTS (24 also works), Python 3.13, and the database from Compose. Prefer a short local path; avoid synchronized folders when Docker bind mounts are used. Open the root folder in VS Code.
 
@@ -93,7 +99,7 @@ Playwright starts Next.js if necessary. Browser tests cover desktop/mobile navig
 ```text
 apps/web/             Next.js App Router + custom visual components
 apps/api/atlas_api/   FastAPI, settings, SQLAlchemy engine
-apps/api/migrations/  Alembic foundation + M02 identity/workspace migration
+apps/api/migrations/  Alembic foundation, identity and source migrations
 infra/                Local development Docker images
 docs/                 Architecture, design, dependency and validation notes
 .github/workflows/    Quality gates and PostgreSQL integration
@@ -116,3 +122,29 @@ Existing installations use `docker compose up --build -d`; Compose applies `0002
 Real PostgreSQL tests create a temporary schema and require `ATLAS_TEST_DATABASE_URL` (otherwise they are explicitly skipped). Never point tests at production. Browser tests create local test accounts; see [authentication, API contracts and security limitations](docs/auth-workspaces.md) and [validation evidence](docs/validation.md). GitHub Actions enables the real integration paths.
 
 On this Windows machine the native Turbopack build encountered a child-process startup failure. The supported Linux Docker build passes; `npm run build -w apps/web -- --webpack` also verifies a native production build. The default build remains unchanged.
+
+## M03 source library
+
+Select a workspace and add a text-based PDF or a public HTML URL. Queued sources
+progress in the background. Ready sources show ordered plaintext excerpts, with
+1-based PDF page references. Owners can retry failures and confirm deletion.
+Members can read sources and excerpts. See [M03 ingestion](docs/m03-ingestion.md)
+for contracts, resource limits, and operations.
+
+Run backend integration checks against the local services:
+
+```powershell
+docker compose run --rm -e ATLAS_TEST_DATABASE_URL=postgresql+psycopg://atlas:atlas_local@db:5432/atlas -e ATLAS_TEST_REDIS_URL=redis://redis:6379/14 api python -m pytest -q --basetemp=/tmp/atlas-m03-tests
+```
+
+For the deterministic PDF/HTML browser workflow, start the explicit test override
+and enable both integration flags. This uses an isolated fixture URL in the
+worker and creates local test accounts and source records.
+
+```powershell
+docker compose -f docker-compose.yml -f infra/compose.ingestion-test.yml up --build -d
+$env:ATLAS_INTEGRATION = "1"
+$env:ATLAS_INGESTION_E2E = "1"
+npm run test:e2e
+docker compose up -d worker
+```

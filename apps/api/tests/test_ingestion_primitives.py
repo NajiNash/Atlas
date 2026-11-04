@@ -6,7 +6,7 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
-from pdf_fixture import pdf_bytes
+from pdf_fixture import image_only_pdf, pdf_bytes
 
 from atlas_api.config import Settings
 from atlas_api.ingestion_errors import IngestionError
@@ -36,7 +36,7 @@ def test_private_storage_and_pdf_page_provenance(tmp_path):
     [
         (pdf_bytes("one", "two"), {"pdf_max_pages": 1}, "page_limit"),
         (pdf_bytes("secret", encrypted=True), {}, "encrypted_pdf"),
-        (pdf_bytes(""), {}, "no_text"),
+        (image_only_pdf(), {}, "no_text"),
         (b"%PDF-1.7\nnot a document", {}, "pdf_unreadable"),
         (pdf_bytes("a" * 101), {"extracted_max_chars": 100}, "text_limit"),
     ],

@@ -123,8 +123,7 @@ export function Workspace({ user }: { user?: CurrentUser }) {
               WHAT COMES NEXT.
             </span>
             <p>
-              You’re exploring Milestone 02. Research tools are still taking
-              shape.
+              Collect PDFs and public webpages in your workspace.
             </p>
           </div>
           <Link className="sidebar-link" href="/">

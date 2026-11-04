@@ -89,6 +89,7 @@ p {
   top: 12px;
   left: 12px;
   transform: translateY(-150%);
+  clip-path: inset(50%);
   z-index: 100;
   background: var(--accent);
   color: var(--bg);
@@ -96,6 +97,7 @@ p {
 }
 .skip-link:focus {
   transform: none;
+  clip-path: none;
 }
 .brand {
   display: inline-flex;
@@ -2000,7 +2002,7 @@ p {
 
 .library-intake input {
   width: 100%;
-  min-height: 44px;
+  height: 52px;
   min-width: 0;
   padding: 0.6rem 0.7rem;
   color: var(--text);
@@ -2130,6 +2132,7 @@ p {
 
 .source-library .text-link {
   min-height: 44px;
+  font-size: 0.8125rem;
 }
 
 .source-preview {

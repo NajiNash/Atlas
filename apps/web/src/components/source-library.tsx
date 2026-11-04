@@ -49,6 +49,10 @@ const statusLabels = {
 };
 const pdfLimit = 20 * 1024 ** 2;
 
+function count(value: number, unit: string): string {
+  return `${value.toLocaleString()} ${unit}${value === 1 ? "" : "s"}`;
+}
+
 function expired(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401;
 }
@@ -368,7 +372,7 @@ export function SourceLibrary({
               message,
               page
                 ? page.pending
-                  ? `${page.pending} source(s) awaiting or undergoing processing.`
+                  ? `${count(page.pending, "source")} awaiting or undergoing processing.`
                   : "No sources processing."
                 : listError
                   ? ""
@@ -421,9 +425,9 @@ export function SourceLibrary({
                 )}
                 {item.status === "ready" && (
                   <p className="field-help">
-                    {item.page_count !== null && `${item.page_count} pages · `}
-                    {item.chunk_count} excerpts ·{" "}
-                    {item.character_count.toLocaleString()} characters
+                    {item.page_count !== null && `${count(item.page_count, "page")} · `}
+                    {count(item.chunk_count, "excerpt")} ·{" "}
+                    {count(item.character_count, "character")}
                   </p>
                 )}
                 {item.error_message && (

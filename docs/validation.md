@@ -1,4 +1,66 @@
-# M02 verification � 2026-11-02
+# M03 verification — 2026-11-04
+
+| Check | Observed result |
+| --- | --- |
+| Backend pytest in Python 3.13 Docker | **73 passed**, with PostgreSQL 17 and Redis/RQ enabled |
+| Final targeted backend regression rerun | **7 passed**, covering image-only and malformed PDF extraction, streamed multipart limits, and workspace deletion with completed chunks |
+| Ruff | Passed |
+| Vitest and Testing Library | **20 passed** |
+| ESLint and strict TypeScript | Passed |
+| Node 22 Docker production build | Passed |
+| Playwright with both integration flags | **20 passed** on Chromium desktop and mobile emulation |
+| Compose startup and readiness | Web HTTP 200, API ready, PostgreSQL connected, Redis PONG |
+| Alembic | 0003 at head, no schema drift, M02 data preservation and M03 downgrade/re-upgrade verified in disposable schemas |
+| npm audit | Zero production findings, 16 existing moderate development-tool findings |
+| PyPI version-specific advisory queries | No advisories returned for the new pinned ingestion packages and transitives |
+
+The backend suite exercises bounded extraction and actual libcurl socket
+connections to a controlled loopback fixture. That test injects the peer at the
+transport layer. Production validation rejects it. Separate cases cover private
+and alternate addresses, redirects, mixed DNS answers, proxy avoidance, peer
+pinning, oversized bodies, deadlines, and PDF text and page provenance.
+
+Real PostgreSQL and Redis/RQ integration tests cover upload, source and chunk
+pagination, role enforcement, session expiry, retries, capacity, duplicate
+delivery, missing queued delivery, and deletion. The missing-job test removes
+its test job and verifies automatic rescheduling. An injected final-commit
+failure verifies transaction rollback. An injected cleanup interruption after
+unlink leaves a durable receipt and the next pass removes it. A Linux test kills
+a disposable RQ process group after the worker claims a source, then advances
+the lease and backoff timestamps to exercise recovery and verify one completed
+result. Production workers use real clock deadlines.
+
+The local Compose smoke check stopped the worker and recovery, queued a PDF,
+restarted Redis and observed the same queued job after restart. Starting the
+worker processed that source. The API and worker were restarted again after
+completion, and the PDF still had one stored excerpt. A separate source for
+`https://example.org/` reached ready with a title, final URL and stored excerpts
+through the actual pinned HTTPS fetch. Deleting the smoke workspace removed
+its PDF original through reconciliation. The PostgreSQL volume stayed in use.
+
+The browser suite retains M01/M02 regression coverage. M03 workflows use real
+PDF upload and real RQ processing. The test-only worker supplies a deterministic
+HTML fixture for one URL. Browser checks cover queued acceptance, ready state,
+page references, webpage metadata, reload persistence, workspace switching,
+cross-user access denial, multipart CSRF, keyboard dialog focus and cancellation,
+deletion, invalid upload feedback and horizontal overflow. Desktop and mobile
+screenshots were visually reviewed. The review prompted aligned form fields,
+larger action text, singular/plural count labels and clipping the unfocused skip
+link in tall mobile captures. One six-worker rerun hit the 30 second deadline in the
+long M02 account scenario after workspace deletion. With three live browser
+workers and a 60 second budget for that scenario, the full suite passed in 53.9
+seconds. All assertions were retained.
+
+The upstream Starlette test adapter deprecation and Playwright color flag
+notices remain. Native Windows Turbopack startup was a historical M02 issue.
+The M03 production build ran in Docker. Browser validation used emulation.
+The Python advisory query does not audit bundled native libraries or establish
+security certification. See [M03 ingestion](m03-ingestion.md) for operational
+limits and the distinction between storage, Redis and database durability.
+
+---
+
+# M02 verification — 2026-11-02
 
 The results below were executed locally for M02; the M01 evidence later in this file is historical.
 
@@ -45,7 +107,7 @@ Verified locally on Windows 11 with Docker Desktop Linux containers on 2026-10-2
 | Alembic schema drift check | Passed, no new upgrade operations |
 | Database smoke check | Passed; only `alembic_version` exists |
 | Docker Compose image builds and startup | Passed; API and database healthy |
-| Live browser → FastAPI → PostgreSQL | Passed on desktop and mobile |
+| Live browser â†’ FastAPI â†’ PostgreSQL | Passed on desktop and mobile |
 | npm dependency audit | Zero reported vulnerabilities after upgrading test tooling |
 
 The final frontend lint/typecheck/component/build sequence was also run in an isolated Node 22 Linux container. Python container checks use Python 3.13. Browser tests use Chromium, with a desktop viewport and an iPhone-sized emulated viewport; they do not imply verification on physical iOS devices or every browser engine.
@@ -84,7 +146,7 @@ The native database URL uses `127.0.0.1` to avoid Windows IPv6 `localhost` resol
 
 Final visual review also checked 320px phone, 820px tablet, and 1440px desktop widths. The story regression test verifies both the active panel and zero opacity for all inactive panels; this caught and resolved a native scroll-timeline interpolation overlap.
 
-## Targeted accessibility fixes — 2026-10-28
+## Targeted accessibility fixes â€” 2026-10-28
 
 Three new browser regressions first reproduced the reported defects: a 1:1 closing-CTA focus outline, a 3.20:1 map caption, and a drawer that stayed open and locked after resizing to desktop. All now pass after targeted CSS and drawer lifecycle fixes. No backend, dependency, architecture, or animation implementation changed.
 

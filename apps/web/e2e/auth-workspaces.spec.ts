@@ -26,6 +26,7 @@ test("real accounts, sessions, workspace persistence and isolation", async ({
   browser,
   isMobile,
 }) => {
+  test.setTimeout(60000);
   test.skip(
     !process.env.ATLAS_INTEGRATION,
     "Requires the real FastAPI/PostgreSQL stack",

@@ -2,9 +2,13 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
+  workers: process.env.ATLAS_INTEGRATION ? 3 : undefined,
   use: { baseURL: "http://localhost:3000", trace: "retain-on-failure" },
   webServer: {
-    command: "npm run dev",
+    command: process.env.CI
+      ? "node .next/standalone/apps/web/server.js"
+      : "npm run dev",
+    env: { HOSTNAME: "127.0.0.1" },
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 120000,

@@ -138,8 +138,8 @@ export function AuthForm({
             </Link>
           </p>
           <p className="field-help">
-            Personal workspaces are ready. Document and AI research tools are
-            still in development.
+            Collect PDFs and public webpages in your workspace. AI research
+            tools are still in development.
           </p>
         </section>
       </div>

@@ -15,6 +15,16 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - atlas_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   migrate:
     build:
       context: .
@@ -25,6 +35,25 @@ services:
       ATLAS_ENVIRONMENT: ${ATLAS_ENVIRONMENT:-development}
       ATLAS_COOKIE_SECURE: ${ATLAS_COOKIE_SECURE:-false}
       ATLAS_SESSION_HOURS: ${ATLAS_SESSION_HOURS:-168}
+      ATLAS_REDIS_URL: redis://redis:6379/0
+      ATLAS_SOURCE_STORAGE: /data/sources
+      TMPDIR: /data/sources
+      ATLAS_PDF_MAX_BYTES: ${ATLAS_PDF_MAX_BYTES:-20971520}
+      ATLAS_PDF_MAX_PAGES: ${ATLAS_PDF_MAX_PAGES:-200}
+      ATLAS_HTML_MAX_BYTES: ${ATLAS_HTML_MAX_BYTES:-5242880}
+      ATLAS_URL_TIMEOUT_SECONDS: ${ATLAS_URL_TIMEOUT_SECONDS:-30}
+      ATLAS_URL_MAX_REDIRECTS: ${ATLAS_URL_MAX_REDIRECTS:-5}
+      ATLAS_EXTRACTED_MAX_CHARS: ${ATLAS_EXTRACTED_MAX_CHARS:-2000000}
+      ATLAS_CHUNK_CHARS: ${ATLAS_CHUNK_CHARS:-1200}
+      ATLAS_CHUNK_OVERLAP: ${ATLAS_CHUNK_OVERLAP:-150}
+      ATLAS_JOB_TIMEOUT_SECONDS: ${ATLAS_JOB_TIMEOUT_SECONDS:-180}
+      ATLAS_MAX_CONCURRENT_UPLOADS: ${ATLAS_MAX_CONCURRENT_UPLOADS:-4}
+      ATLAS_MAX_PROCESSING_JOBS: ${ATLAS_MAX_PROCESSING_JOBS:-1}
+      ATLAS_MAX_PENDING_SOURCES: ${ATLAS_MAX_PENDING_SOURCES:-10}
+      ATLAS_MAX_WORKSPACE_SOURCES: ${ATLAS_MAX_WORKSPACE_SOURCES:-100}
+      ATLAS_MAX_SOURCE_ATTEMPTS: ${ATLAS_MAX_SOURCE_ATTEMPTS:-5}
+      ATLAS_RECOVERY_INTERVAL_SECONDS: ${ATLAS_RECOVERY_INTERVAL_SECONDS:-5}
+      ATLAS_ORPHAN_RETENTION_SECONDS: ${ATLAS_ORPHAN_RETENTION_SECONDS:-3600}
     depends_on:
       db:
         condition: service_healthy
@@ -34,6 +63,8 @@ services:
       context: .
       dockerfile: infra/api.Dockerfile
     environment: *api-env
+    volumes:
+      - atlas_sources:/data/sources
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -50,6 +81,32 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+  worker:
+    build: &ingestion-build
+      context: .
+      dockerfile: infra/api.Dockerfile
+    environment: *api-env
+    volumes:
+      - atlas_sources:/data/sources
+    depends_on: &ingestion-dependencies
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    command: ["python", "-m", "atlas_api.ingestion_worker"]
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    stop_grace_period: 320s
+  recovery:
+    build: *ingestion-build
+    environment: *api-env
+    volumes:
+      - atlas_sources:/data/sources
+    depends_on: *ingestion-dependencies
+    command: ["python", "-m", "atlas_api.ingestion_recovery"]
+    restart: unless-stopped
+    mem_limit: 192m
   web:
     build:
       context: .
@@ -57,6 +114,7 @@ services:
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
       ATLAS_API_INTERNAL_URL: http://api:8000
+      ATLAS_CORS_ORIGINS: ${ATLAS_CORS_ORIGINS:-["http://localhost:3000"]}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
@@ -64,3 +122,5 @@ services:
         condition: service_healthy
 volumes:
   atlas_postgres:
+  atlas_redis:
+  atlas_sources:

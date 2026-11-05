@@ -1,3 +1,7 @@
+vi.mock("../src/components/source-library", () => ({
+  SourceLibrary: () => null,
+}));
+
 import {
   cleanup,
   fireEvent,
@@ -145,20 +149,18 @@ it("creates a workspace, selects it, and renames it", async () => {
 it("switches selection and keeps member workspaces read-only", async () => {
   vi.stubGlobal(
     "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        json([
-          workspace,
-          {
-            ...workspace,
-            id: "shared",
-            name: "Shared",
-            owner_id: "other",
-            role: "member",
-          },
-        ]),
-      ),
+    vi.fn().mockResolvedValue(
+      json([
+        workspace,
+        {
+          ...workspace,
+          id: "shared",
+          name: "Shared",
+          owner_id: "other",
+          role: "member",
+        },
+      ]),
+    ),
   );
   render(<WorkspaceManager user={user} />);
   await screen.findByLabelText("Selected workspace");

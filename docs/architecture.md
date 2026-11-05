@@ -1,4 +1,4 @@
-# Atlas architecture (M01 + M02)
+# Atlas architecture
 
 ```mermaid
 flowchart LR
@@ -18,10 +18,10 @@ FastAPI is constructed by a factory so tests can inject settings. Pydantic Setti
 Alembic owns schema evolution. The first revision is intentionally empty and preserved. Revision `0002_auth_workspaces` adds users, hashed sessions, workspaces, memberships, and shared authentication counters. Models register with the declarative Base for schema checks. Nothing creates tables implicitly on startup. Compose runs migrations once after the database healthcheck and before the API starts.
 
 ## Later milestones
-Domain modules can add models to Base and use explicit session dependencies with request-scoped transactions when needed. Document ingestion and background work will require their own lifecycle and error semantics. Retrieval, model providers, evaluation, and observability should be introduced behind clear service interfaces when authorized. There is currently no upload, queue, model service, or AI endpoint. M02 authentication and workspace ownership are implemented.
+Domain modules can add models to Base and use explicit session dependencies with request-scoped transactions when needed. Retrieval, model providers, evaluation, and observability should be introduced behind clear service interfaces when authorized. M03 implements PDF and URL intake and background processing. Model and AI endpoints remain future work.
 
 ## Operational limits
-Local-only stack with example credentials and loopback ports; public deployment requires a separate security and operations milestone. No automatic retry/heartbeat, secret manager, persistent observability, or database failover is implied. M02 authentication has conservative shared rate limits; production edge protection remains separate. `SELECT 1` verifies connectivity, not migration currency or domain-level health. Healthcheck timing and failed migration startup behavior are explicit in Compose.
+Local-only stack with example credentials and loopback ports; public deployment requires a separate security and operations milestone. M03 retries interrupted ingestion. The readiness indicator refreshes on request. Secret management, persistent observability, and database failover are deployment concerns. M02 authentication has conservative shared rate limits; production edge protection remains separate. `SELECT 1` verifies connectivity, not migration currency or domain-level health. Healthcheck timing and failed migration startup behavior are explicit in Compose.
 
 Windows native database connections use 127.0.0.1 explicitly to avoid IPv6 localhost resolution against an IPv4-only published Docker port. Migrations have a five-second connection timeout; API readiness uses three seconds.
 
@@ -35,4 +35,13 @@ flowchart LR
   API -->|membership + canonical owner checks| PG
 ```
 
-The shell is rendered only after `/auth/me` succeeds. This is a presentation gate; FastAPI independently enforces authentication and authorization for every protected request. Database transactions atomically create workspaces and owner memberships. No document-domain tables are introduced.
+The shell is rendered only after `/auth/me` succeeds. This is a presentation gate; FastAPI independently enforces authentication and authorization for every protected request. Database transactions atomically create workspaces and owner memberships. M03 source tables and worker services build on this boundary.
+
+## M03 source processing
+
+The workspace library uses the same-origin proxy. Only the upload route accepts
+multipart. PostgreSQL owns sources, ordered excerpts, and deletion receipts. Redis
+delivers generation-specific jobs to a dedicated worker, and a separate service
+reconciles due or interrupted attempts and pending deletions. Original PDFs live on
+a private volume. See [M03 ingestion](m03-ingestion.md) for the request flow, state
+machine, and recovery boundaries.

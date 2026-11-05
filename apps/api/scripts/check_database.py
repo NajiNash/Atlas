@@ -12,4 +12,4 @@ with TestClient(create_app()) as client:
     assert response.json()["database"] == "connected"
     tables = set(inspect(client.app.state.engine).get_table_names())
     assert tables == {"alembic_version", *Base.metadata.tables}, "Unexpected application schema"
-    print("PostgreSQL ready; M02 identity and workspace tables are present.")
+    print("PostgreSQL ready; Atlas identity, workspace, and source tables are present.")

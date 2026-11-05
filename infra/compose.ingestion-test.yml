@@ -1,0 +1,4 @@
+services:
+  worker:
+    # Deliberately enabled only for browser integration against a local test stack.
+    command: ["python", "tests/fixture_worker.py"]

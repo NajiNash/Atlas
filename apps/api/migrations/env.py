@@ -1,7 +1,7 @@
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from atlas_api import models  # noqa: F401 -- register domain metadata
+from atlas_api import models, source_models  # noqa: F401 -- register domain metadata
 from atlas_api.config import get_settings
 from atlas_api.database import Base
 

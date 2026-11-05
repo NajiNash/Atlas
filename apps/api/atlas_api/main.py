@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,7 +14,10 @@ from starlette.exceptions import HTTPException
 
 from atlas_api.config import Settings, get_settings
 from atlas_api.database import make_engine
+from atlas_api.ingestion_queue import queue
 from atlas_api.routes import router
+from atlas_api.source_routes import UPLOAD_PATH
+from atlas_api.source_routes import router as source_router
 
 logger = logging.getLogger("atlas.api")
 
@@ -39,16 +43,21 @@ def error_response(status: int, code: str, message: str, request: Request):
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     engine = make_engine(settings)
+    delivery = queue(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         yield
+        delivery.connection.close()
         engine.dispose()
 
-    app = FastAPI(title="Atlas API", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Atlas API", version="0.3.0", lifespan=lifespan)
     app.state.engine = engine
     app.state.settings = settings
+    app.state.source_queue = delivery
+    app.state.upload_slots = anyio.CapacityLimiter(settings.max_concurrent_uploads)
     app.include_router(router)
+    app.include_router(source_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -62,10 +71,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def request_id(request: Request, call_next):
         request.state.request_id = str(uuid4())
         try:
+            upload = request.method == "POST" and UPLOAD_PATH.fullmatch(request.url.path)
+            media_type = "multipart/form-data" if upload else "application/json"
             if request.method not in {"GET", "HEAD", "OPTIONS"} and (
                 request.headers.get("origin") not in settings.cors_origins
                 or request.headers.get("x-atlas-csrf") != "1"
-                or request.headers.get("content-type", "").split(";")[0] != "application/json"
+                or request.headers.get("content-type", "").split(";")[0] != media_type
             ):
                 response = error_response(403, "csrf_rejected", "Request origin rejected", request)
             else:

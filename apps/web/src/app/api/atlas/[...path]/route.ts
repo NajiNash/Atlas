@@ -3,45 +3,160 @@ import type { NextRequest } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const uuid = "[0-9a-fA-F-]{36}";
+const workspace = new RegExp(`^workspaces/${uuid}$`);
+const sourceList = new RegExp(`^workspaces/${uuid}/sources$`);
+const source = new RegExp(`^workspaces/${uuid}/sources/${uuid}$`);
+const uploadPath = new RegExp(`^workspaces/${uuid}/sources/upload$`);
+const urlPath = new RegExp(`^workspaces/${uuid}/sources/url$`);
+const retryPath = new RegExp(`^workspaces/${uuid}/sources/${uuid}/retry$`);
+const chunksPath = new RegExp(`^workspaces/${uuid}/sources/${uuid}/chunks$`);
+const uploadLimit = 20 * 1024 ** 2 + 64 * 1024;
+const jsonLimit = 8192;
+
+function allowed(route: string, method: string): boolean {
+  switch (method) {
+    case "GET":
+      return (
+        route === "auth/me" ||
+        route === "workspaces" ||
+        [workspace, sourceList, source, chunksPath].some((pattern) =>
+          pattern.test(route),
+        )
+      );
+    case "POST":
+      return (
+        /^(auth\/(register|login|logout)|workspaces)$/.test(route) ||
+        [uploadPath, urlPath, retryPath].some((pattern) => pattern.test(route))
+      );
+    case "PATCH":
+      return workspace.test(route);
+    case "DELETE":
+      return workspace.test(route) || source.test(route);
+    default:
+      return false;
+  }
+}
+
+function error(status: number, message: string): Response {
+  const requestId = crypto.randomUUID();
+  return Response.json(
+    { error: { code: "proxy_error", message, request_id: requestId } },
+    {
+      status,
+      headers: { "Cache-Control": "no-store", "X-Request-ID": requestId },
+    },
+  );
+}
+
+class BodyLimit extends Error {}
+
+async function boundedJson(
+  stream: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const reader = stream.getReader();
+  const output = new Uint8Array(jsonLimit);
+  let length = 0;
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const item = await reader.read();
+      signal.throwIfAborted();
+      if (item.done) return output.subarray(0, length);
+      if (length + item.value.byteLength > jsonLimit) throw new BodyLimit();
+      output.set(item.value, length);
+      length += item.value.byteLength;
+    }
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+  }
+}
+
+function uploadOriginAllowed(request: NextRequest): boolean {
+  const configured: unknown = JSON.parse(
+    process.env.ATLAS_CORS_ORIGINS || '["http://localhost:3000"]',
+  );
+  return (
+    Array.isArray(configured) &&
+    configured.includes(request.headers.get("origin"))
+  );
+}
+
 async function proxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
   const { path } = await context.params;
   const route = path.join("/");
-  if (
-    !/^(auth\/(register|login|logout|me)|workspaces(?:\/[0-9a-f-]{36})?)$/.test(
-      route,
-    )
-  ) {
-    return Response.json({ error: { message: "Not found." } }, { status: 404 });
+  if (!allowed(route, request.method)) return error(404, "Not found.");
+  const upload = request.method === "POST" && uploadPath.test(route);
+  const limit = upload ? uploadLimit : jsonLimit;
+  const length = request.headers.get("content-length");
+  if (length && (!/^\d{1,12}$/.test(length) || Number(length) > limit)) {
+    return error(
+      413,
+      upload ? "The PDF exceeds the upload limit." : "Request too large.",
+    );
   }
   const headers = new Headers();
   for (const key of ["cookie", "content-type", "origin", "x-atlas-csrf"]) {
     const value = request.headers.get(key);
     if (value) headers.set(key, value);
   }
-  const body = ["GET", "HEAD"].includes(request.method)
-    ? undefined
-    : await request.text();
-  if (body && new TextEncoder().encode(body).length > 8192) {
-    return Response.json(
-      { error: { message: "Request too large." } },
-      { status: 413 },
-    );
-  }
+  const signal = AbortSignal.any([
+    request.signal,
+    AbortSignal.timeout(upload ? 55000 : 10000),
+  ]);
+  let overflow = false;
   try {
-    const upstream = await fetch(
+    if (
+      upload &&
+      (!uploadOriginAllowed(request) ||
+        headers.get("x-atlas-csrf") !== "1" ||
+        headers.get("content-type")?.split(";")[0] !== "multipart/form-data")
+    ) {
+      return error(403, "Upload origin rejected.");
+    }
+    const options: RequestInit & { duplex?: "half" } = {
+      method: request.method,
+      headers,
+      cache: "no-store",
+      redirect: "error",
+      signal,
+    };
+    if (request.method !== "GET" && request.body) {
+      if (upload) {
+        let bytes = 0;
+        options.body = request.body.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(block, controller) {
+              bytes += block.byteLength;
+              if (bytes > uploadLimit) {
+                overflow = true;
+                controller.error(new BodyLimit());
+              } else controller.enqueue(block);
+            },
+          }),
+        );
+        options.duplex = "half";
+      } else options.body = await boundedJson(request.body, signal);
+    }
+    const upstreamUrl = new URL(
       `${process.env.ATLAS_API_INTERNAL_URL || "http://127.0.0.1:8000"}/${route}`,
-      {
-        method: request.method,
-        headers,
-        body,
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(10000),
-      },
     );
+    if (sourceList.test(route) || chunksPath.test(route)) {
+      for (const key of ["offset", "limit"]) {
+        const value = request.nextUrl.searchParams.get(key);
+        if (value !== null) upstreamUrl.searchParams.set(key, value);
+      }
+    }
+    const upstream = await fetch(upstreamUrl, options);
     const outgoing = new Headers({ "Cache-Control": "no-store" });
     for (const key of ["content-type", "x-request-id"]) {
       const value = upstream.headers.get(key);
@@ -53,11 +168,14 @@ async function proxy(
       status: upstream.status,
       headers: outgoing,
     });
-  } catch {
-    return Response.json(
-      { error: { message: "Atlas is unavailable. Please try again." } },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+  } catch (cause) {
+    if (overflow || cause instanceof BodyLimit) {
+      return error(
+        413,
+        upload ? "The PDF exceeds the upload limit." : "Request too large.",
+      );
+    }
+    return error(503, "Atlas is unavailable. Please try again.");
   }
 }
 

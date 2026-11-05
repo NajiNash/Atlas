@@ -51,6 +51,17 @@ long M02 account scenario after workspace deletion. With three live browser
 workers and a 60 second budget for that scenario, the full suite passed in 53.9
 seconds. All assertions were retained.
 
+The two failed push attempts on `970694c` timed out on the initial anonymous
+workspace redirect. Both traces captured the expected `/auth/me` 401 after
+about 3.1 seconds, followed by a `/login` route request during Next.js development
+rebuilding. CI now serves the existing production build for Playwright to remove
+on-demand compilation from the redirect path. Both browser projects still
+exercise the same five-second URL assertion against the live API. Local runs
+without `CI` continue to start or reuse the development server.
+The full local run with three workers and both integration flags passed all 20
+tests in 31.7 seconds against the standalone server. The development-server
+baseline also passed all 20 tests locally and took 53.3 seconds.
+
 The upstream Starlette test adapter deprecation and Playwright color flag
 notices remain. Native Windows Turbopack startup was a historical M02 issue.
 The M03 production build ran in Docker. Browser validation used emulation.

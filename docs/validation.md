@@ -1,3 +1,26 @@
+# M04 verification — 2026-11-06
+
+- Verified a logical M03 backup by restoring it into an isolated PostgreSQL
+  17.11 Alpine container with pgvector 0.8.2. Upgrade, downgrade to M03, and
+  re-upgrade passed on the restore. Alembic detected no schema drift.
+- Applied M04 to the original PostgreSQL volume. Row digests for the original
+  66 users, 23 workspaces, 11 sources, and 501 chunks matched after migration
+  and backfill. The working index contained 501 vectors for those 501 chunks.
+- Ran the pinned model offline from the cache. The tokenizer, normalization,
+  dimensions, and evaluation checks passed. Results and limitations are in
+  [M04 semantic search](m04-semantic-search.md#evaluation).
+- The real-model restart check uploaded a generated PDF, retrieved a
+  paraphrased match on page 2, restarted the API, model service and index
+  worker, verified the same passage, and confirmed exclusion after deletion.
+- A browser run caught a race between the library rows and pending-count
+  reads. Both now share a read-only PostgreSQL snapshot. The regression test
+  commits the index between the two reads and checks that polling continues.
+- The full production-server Playwright suite passed 22 tests with three
+  workers. Both Chromium projects exercised the real model, page attribution,
+  keyboard submission, reload, and source deletion. The rendered desktop and
+  mobile layouts were reviewed. ESLint, TypeScript, the production build,
+  and all 22 frontend component tests passed.
+
 # M03 verification — 2026-11-04
 
 | Check | Observed result |

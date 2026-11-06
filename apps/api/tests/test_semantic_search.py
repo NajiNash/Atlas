@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 from test_auth_workspaces import HEADERS, register
 from test_source_ingestion import context, run  # noqa: F401 -- use the live stack fixture
@@ -268,3 +268,29 @@ def test_indexed_vectors_from_an_old_profile_are_invisible(search_stack):
         "indexed_sources": 0,
         "incomplete_sources": 1,
     }
+
+
+def test_library_page_and_poll_counter_share_the_same_snapshot(search_stack):
+    client, engine, delivery, workspace = search_stack
+    source = ready_source(engine, workspace, ["coastal marsh"])
+    indexing.reconcile(engine, delivery)
+    published = False
+
+    def publish_before_count(_conn, _cursor, statement, _params, _context, _executemany):
+        nonlocal published
+        if not published and "count(" in statement and "source_indexes" in statement:
+            published = True
+            indexing.process(engine, Encoder(), source, 1)
+
+    path = f"/workspaces/{workspace}/sources"
+    event.listen(engine, "before_cursor_execute", publish_before_count)
+    try:
+        first = client.get(path).json()
+    finally:
+        event.remove(engine, "before_cursor_execute", publish_before_count)
+    assert published
+    assert first["items"][0]["indexing"]["status"] == "pending"
+    assert first["indexing_pending"] == 1
+    second = client.get(path).json()
+    assert second["items"][0]["indexing"]["status"] == "indexed"
+    assert second["indexing_pending"] == 0

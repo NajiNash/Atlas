@@ -10,6 +10,8 @@ const source = new RegExp(`^workspaces/${uuid}/sources/${uuid}$`);
 const uploadPath = new RegExp(`^workspaces/${uuid}/sources/upload$`);
 const urlPath = new RegExp(`^workspaces/${uuid}/sources/url$`);
 const retryPath = new RegExp(`^workspaces/${uuid}/sources/${uuid}/retry$`);
+const reindexPath = new RegExp(`^workspaces/${uuid}/sources/${uuid}/reindex$`);
+const searchPath = new RegExp(`^workspaces/${uuid}/search$`);
 const chunksPath = new RegExp(`^workspaces/${uuid}/sources/${uuid}/chunks$`);
 const uploadLimit = 20 * 1024 ** 2 + 64 * 1024;
 const jsonLimit = 8192;
@@ -27,7 +29,9 @@ function allowed(route: string, method: string): boolean {
     case "POST":
       return (
         /^(auth\/(register|login|logout)|workspaces)$/.test(route) ||
-        [uploadPath, urlPath, retryPath].some((pattern) => pattern.test(route))
+        [uploadPath, urlPath, retryPath, searchPath, reindexPath].some((pattern) =>
+          pattern.test(route),
+        )
       );
     case "PATCH":
       return workspace.test(route);

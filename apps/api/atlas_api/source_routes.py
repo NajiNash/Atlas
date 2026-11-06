@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import anyio
 from fastapi import APIRouter, HTTPException, Query, Request
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, text
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -134,6 +134,8 @@ def list_sources(
     offset: Offset = 0,
     limit: Limit = 20,
 ) -> SourcePage:
+    # The page and poll counters must observe the same indexing checkpoint.
+    db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
     authorize(db, request, workspace_id)
     rows = db.execute(
         select(Source, SourceIndex)

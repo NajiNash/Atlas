@@ -10,6 +10,7 @@ import {
 import { useRouter } from "next/navigation";
 import { ArrowRight, FileText, Globe2 } from "lucide-react";
 import { ApiError, atlasApi } from "./atlas-api";
+import { SemanticSearch } from "./semantic-search";
 
 interface Source {
   id: string;
@@ -24,6 +25,11 @@ interface Source {
   chunk_count: number;
   character_count: number;
   attempts: number;
+  indexing?: {
+    status: "pending" | "processing" | "indexed" | "failed";
+    indexed_chunks: number;
+    error_code: string | null;
+  } | null;
 }
 
 interface Chunk {
@@ -37,6 +43,7 @@ interface Page<T> {
   items: T[];
   next_offset: number | null;
   pending: number;
+  indexing_pending?: number;
 }
 
 const pageSize = 12;
@@ -182,6 +189,7 @@ export function SourceLibrary({
   const [page, setPage] = useState<Page<Source> | null>(null);
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
+  const [searchVersion, setSearchVersion] = useState(0);
   const [pollEnded, setPollEnded] = useState(false);
   const [listError, setListError] = useState("");
   const [error, setError] = useState("");
@@ -219,7 +227,7 @@ export function SourceLibrary({
         if (controller.signal.aborted) return;
         setListError("");
         setPage(value);
-        if (value.pending > 0) {
+        if (value.pending > 0 || (value.indexing_pending ?? 0) > 0) {
           if (checks++ < 120) timer = setTimeout(load, 2000);
           else setPollEnded(true);
         }
@@ -320,6 +328,7 @@ export function SourceLibrary({
           Refresh sources
         </button>
       </header>
+      <SemanticSearch key={searchVersion} workspaceId={workspaceId} onExpired={handleExpired} />
       {owner && (
         <div className="library-intake">
           <form onSubmit={upload}>
@@ -380,6 +389,9 @@ export function SourceLibrary({
               pollEnded
                 ? "Automatic refresh paused. Use Refresh sources to check again."
                 : "",
+              page?.indexing_pending
+                ? `${count(page.indexing_pending, "source")} awaiting or undergoing search indexing.`
+                : "",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -435,6 +447,19 @@ export function SourceLibrary({
                     {item.error_message} Attempt {item.attempts}.
                   </p>
                 )}
+                {item.indexing && (
+                  <p className={item.indexing.status === "failed" ? "form-error" : "field-help"}>
+                    {item.indexing.status === "indexed"
+                      ? "Search index ready."
+                      : `${item.indexing.indexed_chunks} of ${item.chunk_count} excerpts indexed. ${
+                          item.indexing.status === "failed"
+                            ? "Indexing stopped after repeated failures."
+                            : item.indexing.error_code
+                              ? "Indexing interrupted. Atlas will retry."
+                              : "Indexing in progress or queued."
+                        }`}
+                  </p>
+                )}
                 <div className="source-actions">
                   {item.status === "ready" && (
                     <button
@@ -446,6 +471,21 @@ export function SourceLibrary({
                     >
                       Read excerpts
                       <span className="sr-only"> from {item.title}</span>
+                    </button>
+                  )}
+                  {owner && item.indexing?.status === "failed" && (
+                    <button
+                      className="text-link"
+                      disabled={busy}
+                      onClick={() =>
+                        mutate(`${base}/${item.id}/reindex`, "POST", {}, () => {
+                          setMessage("Search indexing queued again.");
+                          setSearchVersion((value) => value + 1);
+                          reload();
+                        })
+                      }
+                    >
+                      Retry indexing<span className="sr-only"> {item.title}</span>
                     </button>
                   )}
                   {owner && item.status === "failed" && (
@@ -562,6 +602,7 @@ export function SourceLibrary({
                 if (preview?.id === deleting.id) setPreview(null);
                 dialog.current?.close();
                 setMessage("Source deleted.");
+                setSearchVersion((value) => value + 1);
                 reload(0);
               });
             }}

@@ -70,6 +70,7 @@ def search(workspace_id: UUID, body: SearchInput, request: Request, db: Database
         request.app.state.search_slots.release()
 
     try:
+        db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         db.execute(text("SET LOCAL statement_timeout = '3s'"))
         user, _ = authenticate(db, request)
         accessible(db, user, workspace_id)

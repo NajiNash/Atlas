@@ -3,6 +3,13 @@
 ## Direction
 An editorial field journal for a future research practice. Oversized typography establishes the voice; fine rules, coordinates, indexing, and restrained node diagrams provide precision. Cartography is used to explain relationships. All map nodes are conceptual illustrations, explicitly labeled, not fabricated application data.
 
+M04 adds a passage finder to the source library. A chartreuse rule marks the
+search section, and ranked excerpts use the library's numbered rows and
+provenance labels. PDF page and webpage references appear beside the passage
+position and cosine similarity. The search form stacks at narrow widths, uses
+the existing visible focus treatment, and announces progress and results in a
+live status region.
+
 ## Tokens
 | Role | Value |
 | --- | --- |

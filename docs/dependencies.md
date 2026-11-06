@@ -9,7 +9,7 @@ Runtime targets: Node 22 LTS and Python 3.13. Avoid using the machine's Python 3
 - Vitest 5 + Vite 8 + Testing Library + jsdom: browser component contracts. Playwright: rendered interaction and responsive/motion checks.
 - FastAPI (current stable compatible range), Pydantic 2 and pydantic-settings: typed HTTP contracts and environment validation. Official reference: https://fastapi.tiangolo.com/
 - SQLAlchemy 2.0, psycopg 3, Alembic 1: one synchronous PostgreSQL integration without redundant async drivers. Official reference: https://docs.sqlalchemy.org/en/20/
-- PostgreSQL 17: established maintained database release; no extension needed in this milestone.
+- PostgreSQL 17: M04 builds pgvector 0.8.2 on the same Alpine base used by the existing database.
 
 `package-lock.json` records the exact frontend dependency graph; `requirements.lock` records the resolved Python environment. Python's direct compatibility ranges live in `pyproject.toml`. Container and CI install the committed lockfiles. Updates must regenerate locks and rerun checks. Docker image major tags receive maintenance patches; pin image digests in a deployment milestone if bit-for-bit image reproducibility is required.
 
@@ -31,3 +31,11 @@ the same 16 moderate development-tool findings documented for M02. The Python
 and Node 22 Docker builds exercised the chosen locks on Linux. The local
 Python 3.13 virtual environment also exercised the extraction primitives on
 Windows. Native libcurl and parser maintenance remain part of dependency review.
+
+## M04 inference dependencies
+
+The API uses the pgvector SQLAlchemy type and promotes HTTPX to a runtime
+dependency for the private model call. PyTorch and Sentence Transformers are
+installed only in the inference image. `infra/embedding-requirements.lock`
+pins the CPU dependency graph. The model files are pinned separately by
+revision and cached outside Git. No frontend dependency changed.

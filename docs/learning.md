@@ -28,3 +28,11 @@ Trace registration from `auth-form.tsx` through the allowlisted Next.js route ha
 8. Trace page numbers and cleaned-text offsets through `source_models.py` and the excerpt route.
 9. Review `safe_fetch.py` and the pinned-transport tests for redirect and DNS-rebinding defenses.
 10. Walk through the Alembic cleanup trigger and `ingestion_recovery.py` for crash repair and deletion.
+
+## M04 reading path
+
+1. Compare document and query encoding in `embedding_profile.py` and `inference/service.py`. Inspect the tokenizer budget, document segmentation, pooling, normalization, and profile fingerprint.
+2. Follow a ready M03 source through `indexing.py`. Compare Redis delivery, the generation and lease, committed checkpoints, and the final visibility transition.
+3. Read `0004_semantic_search.py` and trace how cascading source and chunk relationships fence publication after deletion.
+4. Follow a query through `semantic-search.tsx`, the same-origin proxy, and `search_routes.py`. Examine the SQL membership and profile filters before cosine ranking.
+5. Run `inference.evaluate` and compare Recall@5, MRR, and Top-1 accuracy with the scores on unlabeled queries. See [M04 semantic search](m04-semantic-search.md).

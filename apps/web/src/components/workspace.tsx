@@ -82,7 +82,7 @@ export function Workspace({ user }: { user?: CurrentUser }) {
           </button>
         </div>
         <div className="workspace-label mono">
-          PERSONAL WORKSPACES <span>03</span>
+          PERSONAL WORKSPACES <span>04</span>
         </div>
         <nav aria-label="Workspace navigation">
           <Link
@@ -153,7 +153,7 @@ export function Workspace({ user }: { user?: CurrentUser }) {
             <span className="breadcrumb-slash">/</span>
             <span>Overview</span>
           </div>
-          <span className="version-badge mono">SOURCES / V0.3</span>
+          <span className="version-badge mono">PASSAGES / V0.4</span>
         </header>
         <main id="main" className="workspace-main">
           <div className="workspace-page-heading">
@@ -181,8 +181,8 @@ export function Workspace({ user }: { user?: CurrentUser }) {
               <span className="eyebrow">BUILT ONE CHAPTER AT A TIME</span>
               <h3>The map is just beginning.</h3>
               <p>
-                Source extraction is available. Grounded answers and research
-                workflows are on the horizon. Explore the thinking behind Atlas.
+                Extract and search passages from your sources. Grounded answers
+                and research workflows are on the horizon.
               </p>
               <Link className="text-link" href="/#approach">
                 Discover the approach <ArrowRight size={15} />

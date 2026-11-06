@@ -4,18 +4,20 @@
 
 Atlas is an AI knowledge and research platform, being built one milestone at a time. Milestone 01 established the visual identity and technical foundation. Milestone 02 adds email/password accounts, server-side sessions, and persistent personal workspaces while preserving the public site, motion, and accessible workspace shell.
 
-Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Semantic search, AI answers, citations, agents, and analytics remain planned. The public workflow is explicitly a conceptual preview. The workspace has no fabricated collections, activity, or responses.
+Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. AI-generated answers and research agents remain planned. The public workflow is a conceptual preview.
 
 ## Run on Windows 11
 
 Install Git, VS Code, and Docker Desktop with the WSL2 backend; switch Docker to Linux containers and ensure it is running. In PowerShell, from the repository root:
+
+If upgrading an existing M03 database, complete the [backup and restore verification](docs/m04-semantic-search.md#upgrade-an-existing-m03-database) before the first M04 startup.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up --build
 ```
 
-The first build downloads dependencies. Compose waits for PostgreSQL, applies Alembic migrations, and starts the API and Next.js. Redis, the RQ worker, and reconciliation handle background ingestion. Visit:
+The first build downloads dependencies. The private embedding service downloads its pinned model snapshot on first startup and reuses it from a persistent cache. Compose waits for PostgreSQL and applies Alembic migrations. The index worker starts when inference is healthy. Existing ready sources and new excerpts enter the index automatically. Visit:
 
 - Website: http://localhost:3000
 - Register: http://localhost:3000/register
@@ -32,11 +34,11 @@ docker compose run --rm migrate alembic current
 docker compose down
 ```
 
-The database, Redis and source storage volumes persist after `down`. Never remove them to resolve startup or migration failures. Ports 3000, 8000, and 5432 must be available. The Compose stack is for local development; it includes authentication and source ingestion for local use.
+The database, Redis, source storage, and model cache volumes persist after `down`. Never remove them to resolve startup or migration failures. Ports 3000, 8000, and 5432 must be available. See [M04 operations and validation](docs/m04-semantic-search.md) for startup, search, and recovery commands.
 
 ## Native development with hot reload
 
-For M03, run the API, worker, recovery, Redis and storage in Compose. To
+For live ingestion and search, run the API, worker, recovery, and indexer in Compose. To
 hot-reload the frontend, stop the Compose web service and run `npm run dev`
 with the backend services running. The fully native API steps below are useful
 for account/workspace development. PDF ingestion needs a worker and shared

@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from threading import BoundedSemaphore
 from uuid import uuid4
 
 import anyio
@@ -14,8 +15,10 @@ from starlette.exceptions import HTTPException
 
 from atlas_api.config import Settings, get_settings
 from atlas_api.database import make_engine
+from atlas_api.embedding_provider import HttpEmbeddingProvider
 from atlas_api.ingestion_queue import queue
 from atlas_api.routes import router
+from atlas_api.search_routes import router as search_router
 from atlas_api.source_routes import UPLOAD_PATH
 from atlas_api.source_routes import router as source_router
 
@@ -51,13 +54,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         delivery.connection.close()
         engine.dispose()
 
-    app = FastAPI(title="Atlas API", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="Atlas API", version="0.4.0", lifespan=lifespan)
     app.state.engine = engine
     app.state.settings = settings
     app.state.source_queue = delivery
     app.state.upload_slots = anyio.CapacityLimiter(settings.max_concurrent_uploads)
+    app.state.embedding_provider = HttpEmbeddingProvider(settings.embedding_url)
+    app.state.search_slots = BoundedSemaphore(2)
     app.include_router(router)
     app.include_router(source_router)
+    app.include_router(search_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

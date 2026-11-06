@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:0.8.2-pg17-trixie@sha256:44ee0f0f15c99e652a640447889ca1f1d346d191cfbf56e8822d8e30c8250323
         env:
           POSTGRES_USER: atlas
           POSTGRES_PASSWORD: atlas_local

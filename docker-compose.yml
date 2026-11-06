@@ -1,7 +1,9 @@
 name: atlas
 services:
   db:
-    image: postgres:17-alpine
+    build:
+      context: .
+      dockerfile: infra/postgres.Dockerfile
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-atlas}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlas_local}
@@ -36,6 +38,7 @@ services:
       ATLAS_COOKIE_SECURE: ${ATLAS_COOKIE_SECURE:-false}
       ATLAS_SESSION_HOURS: ${ATLAS_SESSION_HOURS:-168}
       ATLAS_REDIS_URL: redis://redis:6379/0
+      ATLAS_EMBEDDING_URL: http://embedding:8001
       ATLAS_SOURCE_STORAGE: /data/sources
       TMPDIR: /data/sources
       ATLAS_PDF_MAX_BYTES: ${ATLAS_PDF_MAX_BYTES:-20971520}
@@ -107,6 +110,32 @@ services:
     command: ["python", "-m", "atlas_api.ingestion_recovery"]
     restart: unless-stopped
     mem_limit: 192m
+  embedding:
+    build:
+      context: .
+      dockerfile: infra/embedding.Dockerfile
+    volumes:
+      - atlas_model_cache:/model-cache
+    cpus: 2.0
+    mem_limit: 2g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 180s
+  indexer:
+    build: *ingestion-build
+    environment: *api-env
+    depends_on:
+      <<: *ingestion-dependencies
+      embedding:
+        condition: service_healthy
+    command: ["python", "-m", "atlas_api.ingestion_worker", "--queue", "atlas-indexing"]
+    restart: unless-stopped
+    mem_limit: 256m
+    stop_grace_period: 110s
   web:
     build:
       context: .
@@ -124,3 +153,4 @@ volumes:
   atlas_postgres:
   atlas_redis:
   atlas_sources:
+  atlas_model_cache:

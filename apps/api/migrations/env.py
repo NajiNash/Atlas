@@ -1,7 +1,7 @@
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from atlas_api import models, source_models  # noqa: F401 -- register domain metadata
+from atlas_api import embedding_models, models, source_models  # noqa: F401 -- register metadata
 from atlas_api.config import get_settings
 from atlas_api.database import Base
 
@@ -19,7 +19,12 @@ if context.is_offline_mode():
         context.run_migrations()
 elif config.attributes.get("connection") is not None:
     connection = config.attributes["connection"]
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        version_table_schema=config.attributes.get("version_table_schema"),
+        include_name=lambda name, kind, _: kind != "table" or name != "alembic_version",
+    )
     with context.begin_transaction():
         context.run_migrations()
 else:

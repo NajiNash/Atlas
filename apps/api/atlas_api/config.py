@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +15,15 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     redis_url: str = "redis://127.0.0.1:6379/0"
     embedding_url: str = ""
+    llm_provider: str = "ollama"
+    llm_url: str = "http://ollama:11434"
+    llm_model: str = "qwen3:4b"
+    llm_digest: str = ""
+    llm_api_key: SecretStr = SecretStr("")
+    llm_temperature: float = Field(default=0.1, ge=0, le=1)
+    llm_output_tokens: int = Field(default=640, ge=128, le=1024)
+    llm_context_tokens: int = Field(default=8192, ge=4096, le=16384)
+    llm_timeout_seconds: int = Field(default=150, ge=10, le=180)
     source_storage: Path = Path(".atlas-storage")
     pdf_max_bytes: int = Field(default=20 * 1024**2, ge=1024, le=20 * 1024**2)
     pdf_max_pages: int = Field(default=200, ge=1, le=200)
@@ -70,6 +79,21 @@ class Settings(BaseSettings):
         if value not in {"", "http://embedding:8001", "http://127.0.0.1:8001"}:
             raise ValueError("Use the private Atlas embedding service")
         return value
+
+    @model_validator(mode="after")
+    def generation_settings(self) -> "Settings":
+        url = urlsplit(self.llm_url)
+        if url.username or url.password or url.query or url.fragment:
+            raise ValueError("Use a provider base URL without credentials")
+        if self.llm_provider == "ollama":
+            if self.llm_url not in {"http://ollama:11434", "http://127.0.0.1:11434"}:
+                raise ValueError("Ollama must use the private local runtime")
+        elif self.llm_provider == "hosted":
+            if url.scheme != "https" or not url.hostname or not self.llm_api_key.get_secret_value():
+                raise ValueError("Hosted inference requires HTTPS and a server-side API key")
+        else:
+            raise ValueError("Unknown LLM provider")
+        return self
 
     @field_validator("cors_origins")
     @classmethod

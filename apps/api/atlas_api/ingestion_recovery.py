@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from atlas_api.config import Settings, get_settings
 from atlas_api.database import make_engine
+from atlas_api.indexing import QUEUE_NAME as INDEX_QUEUE
+from atlas_api.indexing import reconcile as reconcile_index
 from atlas_api.ingestion_errors import IngestionError
 from atlas_api.ingestion_jobs import fail
 from atlas_api.ingestion_queue import cancel, enqueue, queue
@@ -105,6 +107,7 @@ def main() -> None:
     settings = get_settings()
     engine = make_engine(settings)
     delivery = queue(settings)
+    indexing = queue(settings, name=INDEX_QUEUE) if settings.embedding_url else None
     stop = Event()
 
     def shutdown(_signum: int, _frame: object) -> None:
@@ -122,9 +125,16 @@ def main() -> None:
                     last_sweep = monotonic()
             except Exception:
                 logger.error("source_reconciliation_interrupted")
+            if indexing is not None:
+                try:
+                    reconcile_index(engine, indexing)
+                except Exception:
+                    logger.error("index_reconciliation_interrupted")
             stop.wait(settings.recovery_interval_seconds)
     finally:
         delivery.connection.close()
+        if indexing is not None:
+            indexing.connection.close()
         engine.dispose()
 
 

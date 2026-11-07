@@ -2000,7 +2000,8 @@ p {
   color: var(--accent);
 }
 
-.library-intake input {
+.library-intake input,
+.semantic-field input {
   width: 100%;
   height: 52px;
   min-width: 0;
@@ -2012,7 +2013,8 @@ p {
   font-size: 0.875rem;
 }
 
-.library-intake input::placeholder {
+.library-intake input::placeholder,
+.semantic-field input::placeholder {
   color: var(--muted);
 }
 
@@ -2025,7 +2027,8 @@ p {
   font: inherit;
 }
 
-.library-intake .button {
+.library-intake .button,
+.semantic-field .button {
   justify-self: start;
   margin-top: 0.2rem;
   color: var(--bg);
@@ -2033,7 +2036,8 @@ p {
   border-color: var(--accent);
 }
 
-.library-intake .button:hover:not(:disabled) {
+.library-intake .button:hover:not(:disabled),
+.semantic-field .button:hover:not(:disabled) {
   color: var(--text);
   background: var(--bg);
 }
@@ -2047,6 +2051,91 @@ p {
 .library-intake .field-help,
 .source-entry .field-help {
   margin: 0;
+}
+
+.semantic-search {
+  min-width: 0;
+  padding: clamp(1rem, 3.2vw, 2rem);
+  border: 1px solid var(--line);
+  border-block-start-color: var(--accent);
+  background: var(--panel);
+}
+
+.semantic-search h3 {
+  margin: 0.4rem 0;
+  font-size: clamp(1.65rem, 3vw, 2.4rem);
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+}
+
+.semantic-search > .muted {
+  max-width: 61ch;
+  margin: 0.65rem 0 1.35rem;
+}
+
+.semantic-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.semantic-form label {
+  font-weight: 600;
+}
+
+.semantic-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.semantic-field .button {
+  margin: 0;
+}
+
+.semantic-status:empty {
+  margin: 0;
+}
+
+.semantic-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.semantic-results li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: clamp(0.65rem, 2vw, 1.3rem);
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.semantic-rank {
+  color: var(--accent);
+  font-size: 0.85rem;
+  padding-block-start: 0.2rem;
+}
+
+.semantic-passage {
+  overflow-wrap: anywhere;
+}
+
+.semantic-passage h4,
+.semantic-passage p {
+  margin: 0 0 0.35rem;
+}
+
+.semantic-passage blockquote {
+  margin: 0.75rem 0 0;
+  max-width: 75ch;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 560px) {
+  .semantic-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .library-status {

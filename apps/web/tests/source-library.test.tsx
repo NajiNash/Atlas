@@ -48,6 +48,47 @@ function library(id = "workspace-1", owner = true) {
     />
   );
 }
+
+it("announces incomplete indexes and renders ranked, escaped search passages", async () => {
+  const fetcher = vi.fn((url: string) =>
+    Promise.resolve(url.endsWith("/search") ? json({
+      items: [{
+        chunk_id: "chunk-1", source_id: "source-1", kind: "pdf",
+        title: "Coastal log", page_number: 2, ordinal: 1,
+        text: "<script>shoreline notes</script>", url: null, similarity: 0.72,
+      }],
+      indexed_sources: 1, incomplete_sources: 1,
+    }) : json(page([pdf]))),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const { rerender } = render(library());
+  const search = within(screen.getByRole("region", { name: "Search by meaning" }));
+  fireEvent.change(search.getByRole("searchbox"), { target: { value: " Where is the coast? " } });
+  fireEvent.click(search.getByRole("button", { name: "Find passages" }));
+  expect(await search.findByRole("list", { name: "Ranked passages" })).toHaveTextContent(
+    "PDF · Page 2 · Excerpt 2 · Similarity 0.720",
+  );
+  expect(search.getByRole("status")).toHaveTextContent("1 source is missing a complete index");
+  expect(search.getByText("<script>shoreline notes</script>")).toBeVisible();
+  expect(document.querySelector(".semantic-passage script")).toBeNull();
+  expect(fetcher.mock.calls.find(([path]) => path.endsWith("/search"))).toEqual([
+    "/api/atlas/workspaces/workspace-1/search",
+    expect.objectContaining({ method: "POST", body: '{"query":"Where is the coast?"}' }),
+  ]);
+  rerender(library("workspace-2"));
+  expect(screen.getByRole("searchbox")).toHaveValue("");
+  expect(screen.queryByRole("list", { name: "Ranked passages" })).toBeNull();
+});
+
+it("sends an expired search session back to login", async () => {
+  vi.stubGlobal("fetch", vi.fn((url: string) =>
+    Promise.resolve(url.endsWith("/search") ? json({}, 401) : json(page())),
+  ));
+  render(library());
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Shoreline" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find passages" }));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/login?expired=1"));
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

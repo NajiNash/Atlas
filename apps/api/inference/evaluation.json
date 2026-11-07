@@ -1,0 +1,31 @@
+{
+  "passages": {
+    "mangroves": "Mangrove roots dissipate storm surge energy and reduce flood damage to coastal homes.",
+    "shorebirds": "During low tide, sandpipers feed on marine worms in the exposed estuary mud.",
+    "riverbank": "Willow roots anchor loose soil along the stream bank and reduce erosion during heavy rainfall.",
+    "banking": "A credit union holds deposits, pays interest on savings and issues loans to its members.",
+    "batteries": "Lithium ions move between the anode and cathode as the battery charges and discharges.",
+    "microgrid": "A neighborhood microgrid can disconnect from the utility grid and supply electricity from rooftop solar and batteries.",
+    "photovoltaics": "Photovoltaic cells convert sunlight into electricity. The inverter turns direct current into alternating current.",
+    "biology": "Mitochondria inside cells generate ATP, which stores energy for cellular processes.",
+    "pottery": "The museum catalog describes glazed pottery and painted ceramic bowls from early settlements.",
+    "orchards": "Gardeners prune dormant fruit trees in winter to improve light and airflow through the branches.",
+    "ocean": "Ocean currents carry warm surface water poleward and help regulate regional climates.",
+    "archives": "The archive preserves correspondence using acid-free folders and a climate-controlled storage room."
+  },
+  "queries": [
+    {"text": "How do shoreline trees protect settlements from high water?", "relevant": ["mangroves"]},
+    {"text": "What do wading birds eat when the water recedes?", "relevant": ["shorebirds"]},
+    {"text": "Which plants keep the edges of waterways from washing away?", "relevant": ["riverbank"]},
+    {"text": "Where can members put money aside and earn a return?", "relevant": ["banking"]},
+    {"text": "What moves inside a rechargeable cell when it is plugged in?", "relevant": ["batteries"]},
+    {"text": "How can a district keep its lights on during a utility outage?", "relevant": ["microgrid"]},
+    {"text": "Which technologies generate power from sunshine?", "relevant": ["photovoltaics", "microgrid"]},
+    {"text": "What happens inside a cell to produce energy?", "relevant": ["biology", "batteries", "photovoltaics"]},
+    {"text": "Where are historical clay vessels described?", "relevant": ["pottery"]},
+    {"text": "How does heat travel through seawater?", "relevant": ["ocean"]},
+    {"text": "How can old letters be kept from deteriorating?", "relevant": ["archives"]},
+    {"text": "Which train connects the airport with the stadium?", "relevant": []},
+    {"text": "What is the formula for the area of a triangle?", "relevant": []}
+  ]
+}

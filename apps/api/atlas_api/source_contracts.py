@@ -11,6 +11,13 @@ class SourceInput(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
 
+class IndexView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    status: str = "pending"
+    indexed_chunks: int = 0
+    error_code: str | None = None
+
+
 class SourceView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -33,6 +40,7 @@ class SourceView(BaseModel):
     page_count: int | None
     character_count: int
     chunk_count: int
+    indexing: IndexView | None = None
 
 
 class ChunkView(BaseModel):
@@ -50,3 +58,7 @@ class Page[T](BaseModel):
     items: list[T]
     next_offset: int | None
     pending: int = 0
+
+
+class SourcePage(Page[SourceView]):
+    indexing_pending: int = 0

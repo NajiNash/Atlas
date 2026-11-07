@@ -8,19 +8,28 @@ from uuid import UUID, uuid4
 
 import anyio
 from fastapi import APIRouter, HTTPException, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select, text
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from atlas_api.config import Settings
+from atlas_api.embedding_models import SourceIndex
+from atlas_api.indexing import PROFILE_ID
 from atlas_api.ingestion_errors import IngestionError
 from atlas_api.ingestion_queue import enqueue
 from atlas_api.models import Workspace, now
 from atlas_api.routes import Database, accessible, require_owner
 from atlas_api.safe_fetch import parse_url
 from atlas_api.security import authenticate
-from atlas_api.source_contracts import ChunkView, Page, SourceInput, SourceView
+from atlas_api.source_contracts import (
+    ChunkView,
+    IndexView,
+    Page,
+    SourceInput,
+    SourcePage,
+    SourceView,
+)
 from atlas_api.source_models import Source, SourceChunk
 from atlas_api.source_storage import MULTIPART_OVERHEAD, storage_lock, store_pdf
 from atlas_api.source_text import clean_text
@@ -29,6 +38,14 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/sources", tags=["Sources"]
 UPLOAD_PATH = re.compile(r"/workspaces/[0-9a-fA-F-]{36}/sources/upload")
 Offset = Annotated[int, Query(ge=0, le=100_000)]
 Limit = Annotated[int, Query(ge=1, le=50)]
+ACTIVE_INDEX = and_(SourceIndex.source_id == Source.id, SourceIndex.profile_id == PROFILE_ID)
+
+
+def source_view(source: Source, index: SourceIndex | None) -> SourceView:
+    view = SourceView.model_validate(source)
+    if source.status == "ready":
+        view.indexing = IndexView.model_validate(index) if index else IndexView()
+    return view
 
 
 def authorize(
@@ -109,31 +126,45 @@ async def read_upload(request: Request, maximum: int) -> FormData:
         raise HTTPException(408, "The upload took too long.") from exc
 
 
-@router.get("", response_model=Page[SourceView])
+@router.get("", response_model=SourcePage)
 def list_sources(
     workspace_id: UUID,
     request: Request,
     db: Database,
     offset: Offset = 0,
     limit: Limit = 20,
-) -> Page[SourceView]:
+) -> SourcePage:
+    # The page and poll counters must observe the same indexing checkpoint.
+    db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
     authorize(db, request, workspace_id)
-    rows = db.scalars(
-        select(Source)
+    rows = db.execute(
+        select(Source, SourceIndex)
+        .outerjoin(SourceIndex, ACTIVE_INDEX)
         .where(Source.workspace_id == workspace_id)
         .order_by(Source.created_at.desc(), Source.id.desc())
         .offset(offset)
         .limit(limit + 1)
     ).all()
-    pending = db.scalar(
-        select(func.count())
+    pending, indexing_pending = db.execute(
+        select(
+            func.count().filter(Source.status.in_(["queued", "processing"])),
+            func.count().filter(
+                Source.status == "ready",
+                or_(
+                    SourceIndex.status.is_(None),
+                    SourceIndex.status.in_(["pending", "processing"]),
+                ),
+            ),
+        )
         .select_from(Source)
-        .where(Source.workspace_id == workspace_id, Source.status.in_(["queued", "processing"]))
-    )
-    return Page[SourceView](
-        items=[SourceView.model_validate(row) for row in rows[:limit]],
+        .outerjoin(SourceIndex, ACTIVE_INDEX)
+        .where(Source.workspace_id == workspace_id)
+    ).one()
+    return SourcePage(
+        items=[source_view(source, index) for source, index in rows[:limit]],
         next_offset=offset + limit if len(rows) > limit else None,
         pending=pending,
+        indexing_pending=indexing_pending,
     )
 
 
@@ -238,7 +269,8 @@ def add_url(workspace_id: UUID, body: SourceInput, request: Request, db: Databas
 @router.get("/{source_id}", response_model=SourceView)
 def detail(workspace_id: UUID, source_id: UUID, request: Request, db: Database) -> SourceView:
     authorize(db, request, workspace_id)
-    return SourceView.model_validate(find_source(db, workspace_id, source_id))
+    source = find_source(db, workspace_id, source_id)
+    return source_view(source, db.get(SourceIndex, (source.id, PROFILE_ID)))
 
 
 @router.get("/{source_id}/chunks", response_model=Page[ChunkView])

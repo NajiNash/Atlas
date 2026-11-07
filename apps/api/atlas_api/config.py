@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     session_hours: int = Field(default=168, ge=1, le=720)
     cookie_secure: bool = False
     redis_url: str = "redis://127.0.0.1:6379/0"
+    embedding_url: str = ""
     source_storage: Path = Path(".atlas-storage")
     pdf_max_bytes: int = Field(default=20 * 1024**2, ge=1024, le=20 * 1024**2)
     pdf_max_pages: int = Field(default=200, ge=1, le=200)
@@ -60,6 +61,14 @@ class Settings(BaseSettings):
     def require_postgres(cls, value: str) -> str:
         if not value.startswith("postgresql+psycopg://"):
             raise ValueError("Use a postgresql+psycopg database URL")
+        return value
+
+    @field_validator("embedding_url")
+    @classmethod
+    def local_inference(cls, value: str) -> str:
+        value = value.rstrip("/")
+        if value not in {"", "http://embedding:8001", "http://127.0.0.1:8001"}:
+            raise ValueError("Use the private Atlas embedding service")
         return value
 
     @field_validator("cors_origins")

@@ -19,14 +19,14 @@ QUEUE_NAME = "atlas-ingestion"
 DELIVERY_TTL = 90
 
 
-def queue(settings: Settings, *, worker: bool = False) -> Queue:
+def queue(settings: Settings, *, worker: bool = False, name: str = QUEUE_NAME) -> Queue:
     connection = Redis.from_url(
         settings.redis_url,
         socket_connect_timeout=3,
         socket_timeout=420 if worker else 2,
         retry=Retry(NoBackoff(), 0),
     )
-    return Queue(QUEUE_NAME, connection=connection, serializer=JSONSerializer)
+    return Queue(name, connection=connection, serializer=JSONSerializer)
 
 
 def job_id(source_id: UUID, generation: int) -> str:

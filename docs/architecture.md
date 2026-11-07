@@ -17,8 +17,15 @@ FastAPI is constructed by a factory so tests can inject settings. Pydantic Setti
 
 Alembic owns schema evolution. The first revision is intentionally empty and preserved. Revision `0002_auth_workspaces` adds users, hashed sessions, workspaces, memberships, and shared authentication counters. Models register with the declarative Base for schema checks. Nothing creates tables implicitly on startup. Compose runs migrations once after the database healthcheck and before the API starts.
 
-## Later milestones
-Domain modules can add models to Base and use explicit session dependencies with request-scoped transactions when needed. Retrieval, model providers, evaluation, and observability should be introduced behind clear service interfaces when authorized. M03 implements PDF and URL intake and background processing. Model and AI endpoints remain future work.
+## M04 semantic retrieval
+
+The workspace uses the same-origin proxy for search and source index status.
+A private CPU inference service serves one pinned embedding profile. A dedicated
+RQ indexer checkpoints vectors in PostgreSQL, and the recovery service discovers
+ready M03 sources and reconciles indexing independently of ingestion status.
+Search authorizes the caller before inference and ranks only fully indexed
+passages from the authorized workspace using pgvector cosine distance.
+See [M04 semantic search](m04-semantic-search.md) for the state machine and evaluation.
 
 ## Operational limits
 Local-only stack with example credentials and loopback ports; public deployment requires a separate security and operations milestone. M03 retries interrupted ingestion. The readiness indicator refreshes on request. Secret management, persistent observability, and database failover are deployment concerns. M02 authentication has conservative shared rate limits; production edge protection remains separate. `SELECT 1` verifies connectivity, not migration currency or domain-level health. Healthcheck timing and failed migration startup behavior are explicit in Compose.

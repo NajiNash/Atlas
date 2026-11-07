@@ -21,10 +21,11 @@ def test_local_model_identity_stream_controls_and_usage():
         def respond(request):
             if request.url.path == "/api/tags":
                 return httpx.Response(
-                    200, json={"models": [{"name": "qwen3:4b", "digest": QWEN_DIGEST}]}
+                    200, json={"models": [{"name": "qwen3:4b-instruct", "digest": QWEN_DIGEST}]}
                 )
             seen.append(json.loads(request.content))
             body = [
+                {"thinking": "Private reasoning must never be emitted.", "done": False},
                 {"message": {"content": "Hello "}, "done": False},
                 {"message": {"content": "[S1]"}, "done": False},
                 {"done": True, "done_reason": "stop", "eval_count": 2},
@@ -43,7 +44,8 @@ def test_local_model_identity_stream_controls_and_usage():
             ]
         assert pieces == ["Hello ", "[S1]"] and result.text == "Hello [S1]"
         assert result.usage == {"eval_count": 2}
-        assert seen[0]["think"] is False and "tools" not in seen[0]
+        assert "tools" not in seen[0] and "think" not in seen[0]
+        assert seen[0]["messages"][-1]["content"] == "Question"
         assert seen[0]["options"]["num_ctx"] == 8192
 
     asyncio.run(run())
@@ -75,3 +77,46 @@ def test_token_bound_counts_unicode_bytes_and_hosted_requires_explicit_credentia
     assert token_bound([{"role": "user", "content": "é"}]) == 258
     with pytest.raises(ValueError):
         Settings(_env_file=None, llm_provider="hosted", llm_url="https://models.example/v1")
+
+
+def test_hosted_stream_is_explicit_and_never_sends_credentials_in_payload():
+    async def run():
+        seen = []
+
+        def respond(request):
+            seen.append(request)
+            items = [
+                {"choices": [{"delta": {"content": "Supported [S1]"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+                {"choices": [], "usage": {"total_tokens": 21, "private": 42}},
+            ]
+            return httpx.Response(
+                200,
+                text="\n\n".join("data: " + json.dumps(item) for item in items)
+                + "\n\ndata: [DONE]\n\n",
+            )
+
+        settings = Settings(
+            _env_file=None,
+            llm_provider="hosted",
+            llm_url="https://configured.example/v1",
+            llm_model="configured-model",
+            llm_api_key="test-only-key",
+        )
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            provider = HTTPProvider(settings, client)
+            await provider.check()
+            result = Generation()
+            assert [
+                part
+                async for part in provider.stream(
+                    [{"role": "user", "content": "untrusted text"}], result
+                )
+            ] == ["Supported [S1]"]
+        assert len(seen) == 1 and seen[0].url.host == "configured.example"
+        assert seen[0].headers["Authorization"] == "Bearer test-only-key"
+        assert b"test-only-key" not in seen[0].content
+        assert "test-only-key" not in str(provider.identity())
+        assert result.usage == {"total_tokens": 21}
+
+    asyncio.run(run())

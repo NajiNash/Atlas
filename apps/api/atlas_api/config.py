@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     embedding_url: str = ""
     llm_provider: str = "ollama"
     llm_url: str = "http://ollama:11434"
-    llm_model: str = "qwen3:4b"
+    llm_model: str = "qwen3:4b-instruct"
     llm_digest: str = ""
     llm_api_key: SecretStr = SecretStr("")
     llm_temperature: float = Field(default=0.1, ge=0, le=1)

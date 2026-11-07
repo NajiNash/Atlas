@@ -1,0 +1,360 @@
+"""RAG preparation, streamed generation, and atomic validated publication."""
+
+import asyncio
+import json
+from contextlib import aclosing
+from dataclasses import dataclass
+from time import monotonic
+from uuid import UUID
+
+import anyio
+from fastapi import HTTPException, Request
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session
+
+from atlas_api.chat_contracts import ChatInput, CitationView
+from atlas_api.chat_models import ChatCitation, ChatTurn
+from atlas_api.chat_store import owned, turn_view
+from atlas_api.embedding_models import SourceIndex
+from atlas_api.embedding_profile import QueryTooLong
+from atlas_api.embedding_provider import InferenceUnavailable
+from atlas_api.indexing import PROFILE_ID
+from atlas_api.llm_provider import Generation, GenerationError
+from atlas_api.models import Membership, now
+from atlas_api.rag_context import (
+    OVERVIEW,
+    build_prompt,
+    contextual_query,
+    overview_passages,
+    passage,
+    select_context,
+    validate_answer,
+)
+from atlas_api.retrieval import Passage, rank_passages
+from atlas_api.source_models import Source, SourceChunk
+
+SAFE_ERRORS = {
+    "model_unavailable": "The language model is temporarily unavailable. Try again shortly.",
+    "model_not_ready": "The local model needs setup before it can answer.",
+    "context_limit": "This inquiry exceeds the context budget. Narrow the question or sources.",
+    "output_limit": "The answer exceeded its output budget. Try a narrower question.",
+    "response_limit": "The model returned too much text. Try a narrower question.",
+    "invalid_citations": "Atlas could not validate the references. Try rephrasing the question.",
+    "stream_interrupted": "The answer was interrupted. Retry when the model is available.",
+    "evidence_removed": "The source evidence or your access changed. Refresh the conversation.",
+    "retrieval_unavailable": "Passage retrieval is temporarily unavailable.",
+    "timeout": "The model took too long. Try a narrower question.",
+}
+ABSTENTIONS = {
+    "no_sources": "Add a PDF or webpage to this workspace before asking a source-based question.",
+    "sources_indexing": "The selected evidence needs a complete index. Check source status.",
+    "insufficient_evidence": "The excerpts do not provide enough evidence to answer this question.",
+}
+
+
+@dataclass
+class Prepared:
+    evidence: list[Passage]
+    messages: list[dict[str, str]]
+    overview: bool
+    incomplete: int
+    abstention: str | None
+
+
+def check_live(
+    request: Request,
+    workspace_id: UUID,
+    body: ChatInput,
+    turn_id: UUID,
+    evidence_sources: list[UUID],
+) -> None:
+    with Session(request.app.state.engine) as db:
+        owned(db, request, workspace_id, body.conversation_id)
+        turn = db.get(ChatTurn, turn_id)
+        if not turn or turn.status != "generating" or turn.lease_until <= now():
+            raise GenerationError("stream_interrupted")
+        if evidence_sources:
+            count = db.scalar(
+                select(func.count())
+                .select_from(Source)
+                .where(Source.workspace_id == workspace_id, Source.id.in_(evidence_sources))
+            )
+            if count != len(evidence_sources):
+                raise GenerationError("evidence_removed")
+
+
+def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID) -> Prepared:
+    settings = request.app.state.settings
+    with Session(request.app.state.engine) as db:
+        conversation = owned(db, request, workspace_id, body.conversation_id)
+        previous = db.scalars(
+            select(ChatTurn)
+            .where(
+                ChatTurn.conversation_id == conversation.id,
+                ChatTurn.status == "complete",
+            )
+            .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc())
+            .limit(3)
+        ).all()
+        history = []
+        for turn in reversed(previous):
+            view = turn_view(db, turn, conversation)
+            if view.status == "complete":
+                history.append(
+                    {"question": turn.question[:180], "answer": (view.answer or "")[:200]}
+                )
+        previous_question = history[-1]["question"] if history else None
+        query = contextual_query(body.question, previous_question)
+        user_id = conversation.user_id
+        scope = (Source.workspace_id == workspace_id,)
+        if body.source_ids:
+            scope += (Source.id.in_(body.source_ids),)
+        total, complete = db.execute(
+            select(
+                func.count(),
+                func.count().filter(Source.status == "ready", SourceIndex.status == "indexed"),
+            )
+            .select_from(Source)
+            .outerjoin(
+                SourceIndex,
+                and_(SourceIndex.source_id == Source.id, SourceIndex.profile_id == PROFILE_ID),
+            )
+            .where(*scope)
+        ).one()
+    if not total:
+        return Prepared([], [], False, 0, "no_sources")
+    if not complete or (body.source_ids and complete != total):
+        return Prepared([], [], False, total - complete, "sources_indexing")
+    overview = bool(OVERVIEW.search(body.question))
+    try:
+        vector = request.app.state.embedding_provider.encode_query(query)
+    except (InferenceUnavailable, QueryTooLong) as exc:
+        raise GenerationError("retrieval_unavailable") from exc
+    with Session(request.app.state.engine) as db:
+        owned(db, request, workspace_id, body.conversation_id)
+        candidates = rank_passages(db, user_id, workspace_id, vector, 15, body.source_ids).items
+        if body.source_ids and len(body.source_ids) > 1:
+            for source_id in body.source_ids:
+                candidates += rank_passages(db, user_id, workspace_id, vector, 3, [source_id]).items
+        if overview:
+            candidates = overview_passages(db, user_id, workspace_id, body.source_ids)
+        else:
+            # Bounded adjacent passages recover explanations split across M03 chunks.
+            for parent in candidates[:4]:
+                rows = db.execute(
+                    select(Source, SourceChunk)
+                    .join(SourceChunk, SourceChunk.source_id == Source.id)
+                    .join(Membership, Membership.workspace_id == Source.workspace_id)
+                    .join(
+                        SourceIndex,
+                        and_(
+                            SourceIndex.source_id == Source.id,
+                            SourceIndex.profile_id == PROFILE_ID,
+                            SourceIndex.status == "indexed",
+                        ),
+                    )
+                    .where(
+                        Source.id == parent.source_id,
+                        Source.workspace_id == workspace_id,
+                        Source.status == "ready",
+                        Membership.user_id == user_id,
+                        SourceChunk.ordinal.between(max(0, parent.ordinal - 1), parent.ordinal + 1),
+                    )
+                    .limit(3)
+                )
+                candidates += [
+                    passage(source, chunk, parent.similarity - 0.02) for source, chunk in rows
+                ]
+    evidence = select_context(
+        candidates, query, max_bytes=min(4400, settings.llm_context_tokens // 2)
+    )
+    if not evidence:
+        return Prepared([], [], overview, total - complete, "insufficient_evidence")
+    while evidence:
+        try:
+            messages = build_prompt(
+                body.question,
+                evidence,
+                history,
+                overview,
+                settings.llm_context_tokens,
+                settings.llm_output_tokens,
+            )
+            break
+        except GenerationError:
+            evidence.pop()
+    if not evidence:
+        raise GenerationError("context_limit")
+    return Prepared(evidence, messages, overview, total - complete, None)
+
+
+def fail(request: Request, turn_id: UUID, code: str, status: str) -> None:
+    with Session(request.app.state.engine) as db, db.begin():
+        turn = db.get(ChatTurn, turn_id, with_for_update=True)
+        if turn and turn.status == "generating":
+            turn.status = status
+            turn.outcome = code
+            turn.completed_at = now()
+
+
+def publish(
+    request: Request,
+    workspace_id: UUID,
+    body: ChatInput,
+    turn_id: UUID,
+    prepared: Prepared,
+    answer: str,
+    labels: list[str],
+    usage: dict,
+) -> list[CitationView]:
+    with Session(request.app.state.engine) as db, db.begin():
+        conversation = owned(db, request, workspace_id, body.conversation_id, lock=True)
+        turn = db.get(ChatTurn, turn_id, with_for_update=True)
+        if not turn or turn.status != "generating" or turn.lease_until <= now():
+            raise GenerationError("stream_interrupted")
+        references = []
+        for source_id in sorted({item.source_id for item in prepared.evidence}, key=str):
+            source = db.scalar(
+                select(Source)
+                .where(
+                    Source.id == source_id,
+                    Source.workspace_id == workspace_id,
+                    Source.status == "ready",
+                )
+                .with_for_update(read=True, key_share=True)
+            )
+            index = db.get(SourceIndex, (source_id, PROFILE_ID))
+            if not source or not index or index.status != "indexed":
+                raise GenerationError("evidence_removed")
+        for label in labels:
+            item = prepared.evidence[int(label[1:]) - 1]
+            # Keep deletion serialized with the final answer/citation transaction.
+            source = db.scalar(
+                select(Source)
+                .where(
+                    Source.id == item.source_id,
+                    Source.workspace_id == workspace_id,
+                    Source.status == "ready",
+                )
+                .with_for_update(read=True, key_share=True)
+            )
+            chunk = db.scalar(
+                select(SourceChunk)
+                .where(SourceChunk.id == item.chunk_id, SourceChunk.source_id == item.source_id)
+                .with_for_update(read=True, key_share=True)
+            )
+            if not source or not chunk or not chunk.text.startswith(item.text):
+                raise GenerationError("evidence_removed")
+            db.add(
+                ChatCitation(
+                    turn_id=turn.id, label=label, chunk_id=chunk.id, excerpt_chars=len(item.text)
+                )
+            )
+            references.append(CitationView(**item.model_dump(), label=label))
+        turn.answer = answer
+        turn.status = "complete"
+        turn.outcome = prepared.abstention or ("overview" if prepared.overview else "grounded")
+        turn.citation_count = len(labels)
+        turn.usage = usage
+        turn.completed_at = now()
+        turn.retrieval_metadata = {
+            **turn.retrieval_metadata,
+            "overview": prepared.overview,
+            "incomplete_sources": prepared.incomplete,
+            "context_chunks": [str(item.chunk_id) for item in prepared.evidence],
+            "profile": PROFILE_ID,
+        }
+        conversation.updated_at = now()
+        return references
+
+
+async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID):
+    sequence = 0
+    completed = False
+
+    def event(kind: str, **data) -> str:
+        nonlocal sequence
+        sequence += 1
+        payload = {"version": 1, "sequence": sequence, "type": kind, **data}
+        return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    try:
+        async with asyncio.timeout(request.app.state.settings.llm_timeout_seconds):
+            yield event(
+                "metadata",
+                conversation_id=str(body.conversation_id),
+                turn_id=str(turn_id),
+                **request.app.state.llm.identity(),
+            )
+            yield event("status", message="Selecting source evidence")
+            prepared = await anyio.to_thread.run_sync(prepare, request, workspace_id, body, turn_id)
+            result = Generation()
+            if prepared.abstention:
+                result.text = ABSTENTIONS[prepared.abstention]
+                labels = []
+                yield event("delta", text=result.text)
+            else:
+                await request.app.state.llm.check()
+                yield event(
+                    "status",
+                    message="Reading sampled excerpts"
+                    if prepared.overview
+                    else "Writing from evidence",
+                    incomplete_sources=prepared.incomplete,
+                )
+                last_check = monotonic()
+                async with aclosing(
+                    request.app.state.llm.stream(prepared.messages, result)
+                ) as upstream:
+                    async for delta in upstream:
+                        if await request.is_disconnected():
+                            return
+                        if monotonic() - last_check >= 1:
+                            await anyio.to_thread.run_sync(
+                                check_live,
+                                request,
+                                workspace_id,
+                                body,
+                                turn_id,
+                                list({item.source_id for item in prepared.evidence}),
+                            )
+                            last_check = monotonic()
+                        yield event("delta", text=delta)
+                labels = validate_answer(result.text, len(prepared.evidence))
+                if result.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
+                    prepared.abstention = "insufficient_evidence"
+                    result.text = ABSTENTIONS["insufficient_evidence"]
+            if await request.is_disconnected():
+                return
+            references = await anyio.to_thread.run_sync(
+                publish,
+                request,
+                workspace_id,
+                body,
+                turn_id,
+                prepared,
+                result.text,
+                labels,
+                result.usage,
+            )
+            completed = True
+            yield event(
+                "citations", citations=[item.model_dump(mode="json") for item in references]
+            )
+            yield event("done", text=result.text, outcome=prepared.abstention or "grounded")
+    except TimeoutError:
+        await anyio.to_thread.run_sync(fail, request, turn_id, "timeout", "failed")
+        yield event("error", code="timeout", message=SAFE_ERRORS["timeout"])
+    except (GenerationError, HTTPException) as exc:
+        code = exc.code if isinstance(exc, GenerationError) else "evidence_removed"
+        await anyio.to_thread.run_sync(fail, request, turn_id, code, "failed")
+        yield event(
+            "error", code=code, message=SAFE_ERRORS.get(code, SAFE_ERRORS["stream_interrupted"])
+        )
+    except Exception:
+        await anyio.to_thread.run_sync(fail, request, turn_id, "stream_interrupted", "failed")
+        yield event("error", code="stream_interrupted", message=SAFE_ERRORS["stream_interrupted"])
+    finally:
+        if not completed:
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(fail, request, turn_id, "cancelled", "cancelled")

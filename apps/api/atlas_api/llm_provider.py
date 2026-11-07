@@ -9,7 +9,7 @@ import httpx
 
 from atlas_api.config import Settings
 
-QWEN_DIGEST = "sha256:359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7"
+QWEN_DIGEST = "sha256:0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"
 MAX_ANSWER_CHARS = 10000
 
 
@@ -23,6 +23,25 @@ class GenerationError(Exception):
 class Generation:
     text: str = ""
     usage: dict[str, int] = field(default_factory=dict)
+
+
+async def bounded_lines(response: httpx.Response) -> AsyncIterator[str]:
+    buffer = b""
+    total = 0
+    async for block in response.aiter_bytes(chunk_size=4096):
+        total += len(block)
+        if total > 512 * 1024:
+            raise GenerationError("response_limit")
+        buffer += block
+        while b"\n" in buffer:
+            line, buffer = buffer.split(b"\n", 1)
+            if len(line) > 65536:
+                raise GenerationError("response_limit")
+            yield line.decode("utf-8").rstrip("\r")
+        if len(buffer) > 65536:
+            raise GenerationError("response_limit")
+    if buffer:
+        yield buffer.decode("utf-8").rstrip("\r")
 
 
 class LLMProvider(Protocol):
@@ -42,7 +61,7 @@ class HTTPProvider:
         self.client = client or httpx.AsyncClient(
             trust_env=False,
             follow_redirects=False,
-            timeout=httpx.Timeout(30, connect=3),
+            timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=3),
             limits=httpx.Limits(max_connections=2),
         )
 
@@ -50,6 +69,16 @@ class HTTPProvider:
         return {
             "provider": self.settings.llm_provider,
             "model": self.settings.llm_model,
+            "revision": (
+                self.settings.llm_digest
+                or (
+                    QWEN_DIGEST
+                    if self.settings.llm_model == "qwen3:4b-instruct"
+                    else "unconfigured"
+                )
+            )
+            if self.settings.llm_provider == "ollama"
+            else self.settings.llm_model,
             "context_tokens": self.settings.llm_context_tokens,
             "output_tokens": self.settings.llm_output_tokens,
         }
@@ -61,7 +90,7 @@ class HTTPProvider:
             response = await self.client.get(f"{self.settings.llm_url}/api/tags", timeout=3)
             response.raise_for_status()
             expected = self.settings.llm_digest
-            if not expected and self.settings.llm_model == "qwen3:4b":
+            if not expected and self.settings.llm_model == "qwen3:4b-instruct":
                 expected = QWEN_DIGEST
             if not expected or not any(
                 item["name"] == self.settings.llm_model
@@ -89,7 +118,6 @@ class HTTPProvider:
         }
         if local:
             payload.update(
-                think=False,
                 keep_alive="30m",
                 options={
                     "temperature": settings.llm_temperature,
@@ -115,7 +143,7 @@ class HTTPProvider:
                 headers=headers,
             ) as response:
                 response.raise_for_status()
-                async for line in response.aiter_lines():
+                async for line in bounded_lines(response):
                     if len(line) > 65536:
                         raise GenerationError("response_limit")
                     if not line or (not local and not line.startswith("data:")):

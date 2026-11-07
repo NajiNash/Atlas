@@ -13,6 +13,10 @@ const retryPath = new RegExp(`^workspaces/${uuid}/sources/${uuid}/retry$`);
 const reindexPath = new RegExp(`^workspaces/${uuid}/sources/${uuid}/reindex$`);
 const searchPath = new RegExp(`^workspaces/${uuid}/search$`);
 const chunksPath = new RegExp(`^workspaces/${uuid}/sources/${uuid}/chunks$`);
+const conversations = new RegExp(`^workspaces/${uuid}/conversations$`);
+const conversation = new RegExp(`^workspaces/${uuid}/conversations/${uuid}$`);
+const chatConfig = new RegExp(`^workspaces/${uuid}/chat/config$`);
+const chatStream = new RegExp(`^workspaces/${uuid}/chat/stream$`);
 const uploadLimit = 20 * 1024 ** 2 + 64 * 1024;
 const jsonLimit = 8192;
 
@@ -22,21 +26,21 @@ function allowed(route: string, method: string): boolean {
       return (
         route === "auth/me" ||
         route === "workspaces" ||
-        [workspace, sourceList, source, chunksPath].some((pattern) =>
+        [workspace, sourceList, source, chunksPath, conversations, conversation, chatConfig].some((pattern) =>
           pattern.test(route),
         )
       );
     case "POST":
       return (
         /^(auth\/(register|login|logout)|workspaces)$/.test(route) ||
-        [uploadPath, urlPath, retryPath, searchPath, reindexPath].some((pattern) =>
+        [uploadPath, urlPath, retryPath, searchPath, reindexPath, conversations, chatStream].some((pattern) =>
           pattern.test(route),
         )
       );
     case "PATCH":
-      return workspace.test(route);
+      return workspace.test(route) || conversation.test(route);
     case "DELETE":
-      return workspace.test(route) || source.test(route);
+      return workspace.test(route) || source.test(route) || conversation.test(route);
     default:
       return false;
   }
@@ -100,6 +104,7 @@ async function proxy(
   const route = path.join("/");
   if (!allowed(route, request.method)) return error(404, "Not found.");
   const upload = request.method === "POST" && uploadPath.test(route);
+  const streaming = request.method === "POST" && chatStream.test(route);
   const limit = upload ? uploadLimit : jsonLimit;
   const length = request.headers.get("content-length");
   if (length && (!/^\d{1,12}$/.test(length) || Number(length) > limit)) {
@@ -115,7 +120,7 @@ async function proxy(
   }
   const signal = AbortSignal.any([
     request.signal,
-    AbortSignal.timeout(upload ? 55000 : 10000),
+    AbortSignal.timeout(streaming ? 185000 : upload ? 55000 : 10000),
   ]);
   let overflow = false;
   try {

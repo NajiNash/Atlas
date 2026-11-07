@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, FileText, Globe2 } from "lucide-react";
 import { ApiError, atlasApi } from "./atlas-api";
 import { SemanticSearch } from "./semantic-search";
+import { ResearchAssistant } from "./research-assistant";
 
 interface Source {
   id: string;
@@ -75,13 +76,15 @@ function SourcePreview({
   base,
   onClose,
   onExpired,
+  initialOffset = 0,
 }: {
   source: Source;
   base: string;
   onClose: () => void;
   onExpired: () => void;
+  initialOffset?: number;
 }) {
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(initialOffset);
   const [page, setPage] = useState<Page<Chunk> | null>(null);
   const [error, setError] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
@@ -197,6 +200,7 @@ export function SourceLibrary({
   const [busy, setBusy] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [preview, setPreview] = useState<Source | null>(null);
+  const [previewOffset, setPreviewOffset] = useState(0);
   const [deleting, setDeleting] = useState<Source | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const action = useRef<AbortController | null>(null);
@@ -328,6 +332,19 @@ export function SourceLibrary({
           Refresh sources
         </button>
       </header>
+      <ResearchAssistant key={`chat-${searchVersion}`} workspaceId={workspaceId}
+        sources={page?.items ?? []} onExpired={handleExpired}
+        onCitation={(citation, trigger) => {
+          excerptTrigger.current = trigger;
+          void atlasApi<Source>(`${base}/${citation.source_id}`).then((source) => {
+            setPreviewOffset(citation.ordinal); setPreview(source);
+          }).catch((cause: unknown) => {
+            setPreview(null);
+            setSearchVersion((value) => value + 1);
+            if (expired(cause)) handleExpired();
+            else setError("This cited source is no longer available.");
+          });
+        }} />
       <SemanticSearch key={searchVersion} workspaceId={workspaceId} onExpired={handleExpired} />
       {owner && (
         <div className="library-intake">
@@ -466,6 +483,7 @@ export function SourceLibrary({
                       className="text-link"
                       onClick={(event) => {
                         excerptTrigger.current = event.currentTarget;
+                        setPreviewOffset(0);
                         setPreview(item);
                       }}
                     >
@@ -551,8 +569,9 @@ export function SourceLibrary({
       )}
       {preview && (
         <SourcePreview
-          key={preview.id}
+          key={`${preview.id}-${previewOffset}`}
           source={preview}
+          initialOffset={previewOffset}
           base={base}
           onExpired={handleExpired}
           onClose={() => {

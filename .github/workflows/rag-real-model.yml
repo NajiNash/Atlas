@@ -20,13 +20,13 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .tmp/ci-ollama
-          key: atlas-qwen3-4b-instruct-0edcdef34593-${{ runner.os }}
+          key: atlas-qwen35-4b-d8b0f5e9760c-${{ runner.os }}
       - name: Start isolated local inference
         run: |
           mkdir -p "$ATLAS_TEST_MODEL_CACHE" "$ATLAS_TEST_OLLAMA_CACHE"
           sudo chown -R 1000:1000 "$ATLAS_TEST_MODEL_CACHE"
           docker compose --profile llm up --build -d --wait --wait-timeout 300 api worker recovery indexer ollama
-          docker compose exec -T ollama ollama pull qwen3:4b-instruct
+          docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
       - name: Evaluate real generation and evidence retention
         run: |
           docker compose exec -T api python scripts/evaluate_rag.py

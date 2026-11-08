@@ -26,12 +26,10 @@ class ContractProvider:
             raise GenerationError()
         text = payload["EVIDENCE"][0]["excerpt"]
         answer = f"The source describes this point. {text[:240]} [S1]"
-        if "DRAFT" in payload:
+        if schema is not None:
             answer = json.dumps(
                 {
-                    "audit_findings": [],
-                    "insufficient_evidence": False,
-                    "statements": [{"text": answer.removesuffix(" [S1]"), "citations": ["S1"]}],
+                    "evidence_ids": [item["id"] for item in payload["EVIDENCE"]],
                 }
             )
         for offset in range(0, len(answer), 12):

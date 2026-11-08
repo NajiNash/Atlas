@@ -9,7 +9,7 @@ import httpx
 
 from atlas_api.config import Settings
 
-QWEN_DIGEST = "sha256:0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"
+QWEN_DIGEST = "sha256:d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04"
 MAX_ANSWER_CHARS = 10000
 
 
@@ -79,7 +79,7 @@ class HTTPProvider:
                 self.settings.llm_digest
                 or (
                     QWEN_DIGEST
-                    if self.settings.llm_model == "qwen3:4b-instruct"
+                    if self.settings.llm_model == "qwen3.5:4b-q4_K_M"
                     else "unconfigured"
                 )
             )
@@ -96,7 +96,7 @@ class HTTPProvider:
             response = await self.client.get(f"{self.settings.llm_url}/api/tags", timeout=3)
             response.raise_for_status()
             expected = self.settings.llm_digest
-            if not expected and self.settings.llm_model == "qwen3:4b-instruct":
+            if not expected and self.settings.llm_model == "qwen3.5:4b-q4_K_M":
                 expected = QWEN_DIGEST
             if not expected or not any(
                 item["name"] == self.settings.llm_model
@@ -129,6 +129,8 @@ class HTTPProvider:
         if local:
             if settings.llm_model == "qwen3:4b":
                 payload["think"] = True
+            elif settings.llm_model.startswith("qwen3.5:"):
+                payload["think"] = False
             payload.update(
                 keep_alive="30m",
                 options={
@@ -140,6 +142,9 @@ class HTTPProvider:
                     "repeat_penalty": 1.1,
                 },
             )
+            if settings.llm_model.startswith("qwen3.5:"):
+                # The artifact's presence penalty discourages repeating evidence terminology.
+                payload["options"].update(presence_penalty=0, repeat_penalty=1.0)
         else:
             payload.update(
                 temperature=settings.llm_temperature,

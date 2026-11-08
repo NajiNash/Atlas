@@ -69,11 +69,12 @@ services:
       <<: *api-env
       ATLAS_LLM_PROVIDER: ${ATLAS_LLM_PROVIDER:-ollama}
       ATLAS_LLM_URL: ${ATLAS_LLM_URL:-http://ollama:11434}
-      ATLAS_LLM_MODEL: ${ATLAS_LLM_MODEL:-qwen3:4b-instruct}
+      ATLAS_LLM_MODEL: ${ATLAS_LLM_MODEL:-qwen3.5:4b-q4_K_M}
       ATLAS_LLM_DIGEST: ${ATLAS_LLM_DIGEST:-}
       ATLAS_LLM_API_KEY: ${ATLAS_LLM_API_KEY:-}
       ATLAS_LLM_CONTEXT_TOKENS: ${ATLAS_LLM_CONTEXT_TOKENS:-8192}
       ATLAS_LLM_OUTPUT_TOKENS: ${ATLAS_LLM_OUTPUT_TOKENS:-640}
+      ATLAS_LLM_TIMEOUT_SECONDS: ${ATLAS_LLM_TIMEOUT_SECONDS:-150}
       ATLAS_LLM_TEMPERATURE: ${ATLAS_LLM_TEMPERATURE:-0.1}
     volumes:
       - atlas_sources:/data/sources
@@ -147,7 +148,7 @@ services:
       OLLAMA_NO_CLOUD: "1"
     volumes:
       - atlas_ollama:/root/.ollama
-    mem_limit: 4608m
+    mem_limit: 6g
     cpus: 4.0
     restart: unless-stopped
     healthcheck:

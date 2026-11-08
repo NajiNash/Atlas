@@ -14,7 +14,10 @@ from atlas_api.llm_provider import (
 )
 
 
-@pytest.mark.parametrize("model,thinking", [("qwen3:4b-instruct", False), ("qwen3:4b", True)])
+@pytest.mark.parametrize(
+    "model,thinking",
+    [("qwen2.5:7b-instruct", False), ("qwen3:4b", True), ("qwen3.5:4b-q4_K_M", False)],
+)
 def test_local_model_identity_stream_controls_and_usage(model, thinking):
     async def run():
         seen = []
@@ -54,6 +57,9 @@ def test_local_model_identity_stream_controls_and_usage(model, thinking):
         assert result.usage == {"eval_count": 2}
         assert "tools" not in seen[0]
         assert seen[0].get("think", False) is thinking
+        if model.startswith("qwen3.5:"):
+            assert seen[0]["think"] is False
+            assert seen[0]["options"]["presence_penalty"] == 0
         assert seen[0]["messages"][-1]["content"] == "Question"
         assert seen[0]["options"]["num_ctx"] == 8192
         assert seen[0]["format"] == {"type": "object", "properties": {}}
@@ -142,11 +148,34 @@ def test_unexpected_model_artifact_is_rejected():
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(
                 lambda _: httpx.Response(
-                    200, json={"models": [{"name": "qwen3:4b-instruct", "digest": "unexpected"}]}
+                    200, json={"models": [{"name": "qwen3.5:4b-q4_K_M", "digest": "unexpected"}]}
                 )
             )
         ) as client:
             with pytest.raises(GenerationError, match="model_not_ready"):
                 await HTTPProvider(Settings(_env_file=None), client).check()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("model", [None, "custom-model:latest"])
+def test_only_default_model_has_an_implicit_artifact_pin(model):
+    async def run():
+        settings = Settings(_env_file=None, **({"llm_model": model} if model else {}))
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(
+                    200, json={"models": [{"name": settings.llm_model, "digest": QWEN_DIGEST}]}
+                )
+            )
+        ) as client:
+            provider = HTTPProvider(settings, client)
+            if model:
+                assert provider.identity()["revision"] == "unconfigured"
+                with pytest.raises(GenerationError, match="model_not_ready"):
+                    await provider.check()
+            else:
+                assert provider.identity()["revision"] == QWEN_DIGEST
+                await provider.check()
 
     asyncio.run(run())

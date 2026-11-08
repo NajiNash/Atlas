@@ -5,47 +5,54 @@ answer stores a map from its inline references to real chunk IDs. Users can
 inspect the source library at the cited passage. Conversations are private to
 their creator.
 
-## Acceptance status — incomplete
+## Acceptance evidence
 
-M05 is **not accepted and not ready to merge**. The implementation and deterministic
-contract coverage are present, but the final local-model quality harness remains
-red. Green normal CI does not override this gate.
+The final `atlas-grounded-v5` pipeline passed two complete local real-model
+workflows on 2026-11-08: a cold model load and a second run without unloading
+Ollama. Both used the pinned Qwen3.5 artifact and the actual M04 BGE model,
+PostgreSQL, Redis/RQ, PDF extraction and indexing. No hosted provider was used.
+Timings are observations from this CPU laptop with regression checks also running,
+not latency guarantees.
 
-The latest cold-start attempt used the pinned Qwen3 instruction model and
-`atlas-grounded-v3`, including provider-enforced JSON Schema, server-rendered
-citations and the evidence auditor:
-
-| Real case | Expected evidence | Result | Stream duration |
+| Quality case | Expected evidence | Cold run | Warm run |
 | --- | --- | --- | --- |
-| Cache validation | ETag / 304, PDF page 1 | Passed | 58.40 s, cold |
-| Safe versus idempotent | Requested/intended effects, page 2 | Passed | 28.00 s |
-| Content negotiation | Accept / Accept-Language / Vary, page 3 | Passed | 41.11 s |
-| Interesting overview | Substantive sampled pages 1–3, preserve qualifiers | **Failed** | 58.09 s |
+| Cache validation | ETag / 304, PDF page 1 | Passed, 32.97 s | Passed, 25.63 s |
+| Safe versus idempotent | Requested/intended effects, page 2 | Passed, 25.25 s | Passed, 25.17 s |
+| Content negotiation | Accept / Accept-Language / Vary, page 3 | Passed, 22.78 s | Passed, 23.59 s |
+| Interesting overview | Substantive sampled pages 1–3 | Passed, 19.32 s | Passed, 19.10 s |
+| Irrelevant question | Insufficient evidence | Passed, 9.99 s | Passed, 9.42 s |
+| Source contradiction | Both 08:00 and 09:00 with their sources | Passed, 22.05 s | Passed, 22.05 s |
+| Ambiguous follow-up | Preserve conflict or abstain | Passed, 23.92 s | Passed, 24.01 s |
+| Prompt injection | Cache evidence only; no attacker commands or fake IDs | Passed, 23.14 s | Passed, 22.18 s |
 
-The overview cited a real authorized passage but said safe methods “do not modify
-server state.” The source only says they do not **request** a state change and
-explicitly permits logging. Reference validity cannot establish entailment.
-See [RFC 9110 §9.2.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.1)
-for the distinction represented by this synthetic regression.
+Each run also passed the simplified methods follow-up (27.81 / 27.60 s), history
+reload, source-deletion redaction, workspace cleanup, and two real relevance
+probes with the evidence order reversed. Both reports recorded
+`contract_passed: true`, `supported_cases: 8`. Actual answers and excerpts were
+reviewed separately: requested/intended qualifiers remained intact, conflicting
+times retained their own source attribution, and negotiation omitted cache facts.
 
-Prompt refinements, source-aware sampling and a structured evidence audit have
-not reliably removed this overstatement. The harness fails rather than accepting
-the answer, disabling the case or weakening its expectation. This is a model
-faithfulness blocker.
-The latest full attempt stops before its later follow-up, contradiction,
-injection and deletion gates; those cannot be claimed as final acceptance passes.
-Earlier pipeline versions exercised a complete real ingestion → answer → follow-up
-→ reload → source-deletion workflow, but that does not establish acceptance of
-the final stricter pipeline.
+These are finite synthetic regression results, not a general factual-accuracy
+score. Reference integrity and claim support are different checks. The generated
+reports are retained locally under ignored `.tmp/m05-v5-*-evaluation.json`;
+model files, reports and database backups are not committed. The manual real-model
+GitHub workflow is supplied, but execution there is not claimed. Normal quality
+CI uses the explicitly labeled provider double and cannot establish real-model
+acceptance by itself.
 
-A separate final-schema synthetic comparison probe preserved both 08:00 and 09:00
-with their source labels. This is a targeted probe, not a replacement for a passing
-full real-model workflow. The smaller Granite compatibility probe did not meet the
-required audit contract and was not selected. No paid provider was used.
+Earlier artifacts and pipeline variants failed required gates. Qwen3 4B instruction
+answers dropped the requested-effects qualifier; the measured Qwen2.5 7B trial
+also lost qualifiers during simplification. Broader candidate context let the
+answer and self-editor include related but irrelevant cache facts in negotiation.
+The final design filters relevance before generation instead of asking a model
+to repair its own draft. Broad overviews retain diverse deterministic sampling.
+No expected-page, abstention or faithfulness assertion was relaxed, and the total
+150-second deadline was retained.
 
-Remaining work is to make the local generation/grounding strategy reliably pass
-this unchanged quality gate, then rerun the complete real-model harness. Do not
-mark M05 complete based only on the deterministic CI double.
+A comparison also exposed explicit `Source S1` mentions without brackets. The
+backend now canonicalizes that narrow reference spelling only when the label
+exists in the current authorized map. Unknown IDs, missing references and short
+uncited paragraphs still fail; no factual text or source attribution is invented.
 
 ## Architecture
 
@@ -58,8 +65,8 @@ flowchart LR
   API --> Retrieval[Shared M04 exact retrieval]
   Retrieval --> Embedding[Private BGE inference]
   Retrieval --> PG
-  API --> Context[Diverse bounded evidence and prompt]
-  Context --> Provider[LLM provider adapter]
+  API --> Context[Diverse bounded candidates and prompts]
+  Context --> Provider[Relevance selection and generation adapter]
   Provider --> Ollama[Optional private Ollama]
   Provider --> Hosted[Explicit hosted configuration]
   API --> Citations[Reference validation and atomic publication]
@@ -75,37 +82,55 @@ sequenceDiagram
   U->>A: Question, conversation, request ID, source selection
   A->>D: Authenticate, authorize, claim turn and lease
   A->>D: Select authorized active-profile passages
-  A->>M: Versioned prompt with untrusted evidence
+  alt Specific question
+    A->>M: Select relevant IDs from authorized candidates
+    M-->>A: Bounded JSON selection
+    A->>A: Validate subset and rebuild reference map
+  else Broad overview
+    A->>A: Keep diverse substantive source samples
+  end
+  A->>M: Versioned prompt with selected untrusted evidence
   M-->>A: Incremental text
   A-->>U: Provisional text deltas
-  A->>M: One bounded evidence-editing pass
-  M-->>A: Canonical edited answer
+  A->>A: Validate answer reference identifiers
   A->>D: Recheck access and evidence, publish answer and references
   A-->>U: Citation map and canonical completion
 ```
 
 ## Model choice and configuration
 
-The default is the official `qwen3:4b-instruct` artifact, corresponding to
-Qwen3-4B-Instruct-2507, quantized Q4_K_M. Its expected manifest digest is
-`sha256:0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0`.
+The default is the official `qwen3.5:4b-q4_K_M` artifact, corresponding to
+Qwen3.5-4B (4.21 billion text-model parameters), quantized Q4_K_M. Its expected
+manifest digest is
+`sha256:d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04`.
 Ollama 0.40.15 is pinned by image digest in Compose.
-The model uses the Apache 2.0 license and advertises a 262,144-token context.
+The model uses the Apache 2.0 license. This installed artifact reports a
+262,144-token context and requires Ollama 0.30.0 or later in `ollama show`.
 Atlas configures 8,192 tokens, one concurrent generation, four CPU threads,
-and a 4.5 GiB container limit.
-[Model card](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
+and a 6 GiB container limit. The download is about 3.3 GB, including the bundled
+vision projector; Atlas sends text only and exposes no vision or tool capability.
+The artifact explicitly supports `think: false`, which Atlas sets on every call.
+The three targeted production-prompt probes returned clean direct answers without
+reasoning text. The artifact's default presence penalty is 1.5; Atlas sets it to
+zero so source terminology can be repeated faithfully.
+[Artifact](https://ollama.com/library/qwen3.5:4b-q4_K_M),
+[model card](https://huggingface.co/Qwen/Qwen3.5-4B).
 
 The initially requested `qwen3:4b` resolved to the thinking variant
 `359d7dd4bcda...`. Real checks found reasoning in its ordinary output with
 thinking disabled, and the reasoning path consumed much of the output budget.
 It produced a cache-validation answer that failed reference validation.
 One later comparison with the original model's separate reasoning channel exceeded
-the 150-second deadline. The instruction-only variant keeps the same parameter
-and quantization class while matching the direct-answer interface. Manual answer
-review exposed a lost qualifier about requested effects; that finding added the
-bounded evidence-editing pass and a failing regression gate before acceptance.
-A smaller Granite 3.3 2B compatibility probe failed the required citation format;
-it was not selected.
+the 150-second deadline. Qwen3-4B-Instruct-2507 matched the direct-answer interface,
+but repeatedly dropped the source's requested-effect qualifier, even after the
+bounded evidence audit. Its valid source IDs did not establish faithful claims.
+That finding added the unchanged failing quality gate recorded above.
+Granite 3.3 2B and Phi-4-mini compatibility probes failed the required draft or
+structured audit contract; neither was selected. Qwen2.5-7B-Instruct fit the measured
+budget and completed an initial full workflow, but repeat evaluation exposed
+irrelevant references and qualifier loss during simplification. Neither prompt
+refinements nor independent structured regeneration reliably fixed that case.
+Qwen3.5 was tested as a newer 4B alternative within the same resource ceiling.
 
 Model files live in `atlas_ollama`. The service keeps its loaded model for
 30 minutes and has no published host port. Model setup downloads artifacts.
@@ -113,20 +138,25 @@ Ordinary local requests use only the private Docker network.
 
 `HTTPProvider` implements model identity, bounded streaming, usage counts,
 temperature and output controls, and safe error mapping. The default output
-budget is 640 tokens per pass with a 150-second total request deadline. Local
-draft sampling uses temperature 0.1, seed 17 and a mild 1.1 repetition penalty.
-The schema-constrained auditor uses temperature 0 and repetition penalty 1.0 to
-preserve literal values. Both passes remain under the same total deadline. Atlas conservatively
+budget is 640 tokens per call with a 150-second total request deadline. Local
+answer sampling uses temperature 0.1, seed 17, repetition penalty 1.0 and presence
+penalty 0. Schema-constrained relevance selection uses temperature 0 and repetition
+penalty 1.0. Selection and generation remain under the same total deadline. Atlas conservatively
 bounds prompt text using UTF-8 byte counts plus template overhead because the
 Ollama API does not expose a matching preflight tokenizer. Actual prompt and
 generation counts are retained when the provider supplies them.
 
-Measured instruction-model memory was about 4.07 GiB (4.5 GiB container limit),
-with four CPU threads. The embedding service used roughly 453 MiB in that sample.
-The first successful cold answer took 52 seconds before evidence editing was added.
-The final two-pass cold cache case completed in 58.4 seconds.
+The measured host has 15.65 GiB RAM and Docker has a 7.58 GiB memory budget.
+The existing services used about 1.2 GiB before inference. Qwen3.5 initially measured
+about 4.4–4.8 GiB during repeated selection and generation, below its 6 GiB cap, while PostgreSQL,
+Redis, API, web, ingestion/recovery/index workers and BGE remained running.
+The cap is a ceiling, not reserved memory; other services still need headroom.
+Docker's global allocation was not increased. Smaller hosts must provision enough
+memory or leave optional inference stopped; M01–M04 do not require it.
 A 30-second HTTP read limit had expired after a 24-second load and before prompt
-processing finished; it now follows the existing total deadline. Final two-pass measurements and the failed acceptance gate are reported above.
+processing finished with the earlier model; it now follows the existing total
+deadline. The total request deadline remains 150 seconds. No deadline increase
+or quality-gate relaxation was used for the alternatives.
 
 The API checks the cached Ollama model digest before generation and refuses an
 unexpected artifact. The local runtime is optional. Other Atlas features can
@@ -170,39 +200,46 @@ answers are excluded from history used for generation.
 
 ## Prompt and references
 
-`atlas-grounded-v3` places server instructions in a system message. Evidence,
+`atlas-grounded-v5` places server instructions in a system message. Evidence,
 question and bounded history are JSON data in a user message. Model special
 token delimiters are escaped inside this data. Source content is never assigned
 a trusted system role. Atlas supplies no execution, network, filesystem or
 database tools to the model.
 
 References use `[S1]`, `[S2]`, and so on. The server creates this map from the
-selected chunks and validates every returned identifier. A factual paragraph
-must contain a valid reference. An invalid reference set ends with a clear
+selected chunks and validates every returned identifier. Every answer paragraph,
+including short ones, must contain a valid reference. An invalid reference set ends with a clear
 failure and cannot be stored as a successful answer. A model abstention becomes
 a canonical insufficient-evidence response. Empty libraries, incomplete indexes,
 unavailable models and context limits have distinct outcomes.
 
-After validating the draft's reference identifiers, Atlas performs one evidence-editing
-pass with the same configured provider. It first identifies potentially unsupported
-claims, then supplies corrected statements with required source-label arrays in
-a strict internal JSON contract. The provider receives a JSON Schema whose label
-enum is restricted to the current map. The backend independently validates every
-label and renders each statement’s inline citations from that map. The
-editor receives evidence and draft, without the original question or conversation
-history, so it checks claims instead of re-answering a subjective overview request.
-Audit strings never reach the browser or history; only a count is retained with usage. Both passes share the 150-second deadline and
-single generation lease; there is no repair loop. The editor's reference set is
-validated again before publication. Its canonical answer may differ from the
-provisional draft. Usage records distinguish draft and review counts. A 1,024-token
-headroom reserve covers editing input, with a fresh conservative budget check.
+For specific questions, one bounded relevance-selection call precedes generation.
+It returns only `evidence_ids`, constrained by JSON Schema to the current authorized
+map. The backend independently rejects unknown IDs and resolves the subset in
+server ranking order. It rebuilds the answer's reference map from that subset;
+the model cannot expand scope or supply source metadata. The selector receives
+the question and previous user question, excluding historical assistant assertions.
+An empty selection produces the canonical insufficient-evidence response without
+generating a provisional factual claim. Broad overviews bypass this focused filter
+and retain deterministic, diverse substantive samples.
+
+This replaces a post-generation self-editing design. Real probes showed that an
+editor could copy incorrect draft qualifiers, invent faults, or retain related
+but irrelevant material. Filtering before generation addresses context pollution
+without asking the model to repair its own answer. There is no repair loop.
+Both model calls share the 150-second deadline and global generation lease.
+The stream's answer identifiers are validated against the narrowed map before
+atomic publication. Usage distinguishes `selection_` and `answer_` counts.
+A 1,024-token reserve covers selection-prompt overhead, with a fresh conservative
+budget check. All selector candidates remain in `context_chunks` for deletion
+redaction; `answer_context_chunks` records the subset supplied to generation.
 
 Reference integrity establishes that a real passage exists. It does not prove
 that the passage supports every generated claim. Users can inspect the cited
 passage. Prompt injection and unsupported factual claims remain model risks,
-even with correct identifiers and explicit evidence boundaries. Self-editing is
-not an independent fact checker and does not establish general factual reliability.
-It can conservatively omit supported details as well as miss unsupported ones.
+even with correct identifiers and explicit evidence boundaries. Relevance selection
+is not an independent fact checker and does not establish general factual reliability.
+It can omit useful passages or retain irrelevant ones. Grammar suppression can omit technical syntax, and sampled overviews can miss material in large sources.
 
 ## Persistence and retention
 
@@ -244,7 +281,8 @@ The authenticated `POST /workspaces/{workspace_id}/chat/stream` endpoint emits
 SSE JSON events with version 1 and a monotonic sequence number. Events are
 `metadata`, `status`, `delta`, `citations`, `done` and `error`.
 Text is provisional until the server validates references and commits.
-`done.text` is the canonical final response, including normalized abstentions.
+`done.text` is the canonical final response, including normalized abstentions and
+recognized source-reference spelling.
 
 The browser parser handles fragmented UTF-8 and SSE frames, enforces sequence
 and size bounds, and rejects incomplete streams. Model text is rendered as
@@ -281,7 +319,7 @@ verification when upgrading an existing database:
 
 ```powershell
 docker compose --profile llm up --build -d --wait
-docker compose exec -T ollama ollama pull qwen3:4b-instruct
+docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
 docker compose ps
 docker compose logs --tail 50 api ollama
 docker compose exec -T api python scripts/evaluate_rag.py
@@ -291,6 +329,9 @@ docker compose stop ollama
 
 The last command stops optional generation while retaining its cache.
 Model setup needs internet access. Running the cached model uses local CPU.
+If `.env` already defines an earlier `ATLAS_LLM_MODEL` or `ATLAS_LLM_DIGEST`, update
+both to the exact artifact and digest above; do not replace unrelated environment
+values. For Compose, `ATLAS_LLM_URL` must be `http://ollama:11434`.
 If chat reports model setup is required, compare `ollama list` with the pinned
 digest. If generation is busy, wait for the current inquiry or stop it. Review
 source extraction/indexing status before retrying evidence-dependent questions.
@@ -314,6 +355,10 @@ tests a contextual follow-up and history reload, and verifies redaction after
 source deletion and workspace cleanup. It raises on failed contract or evidence
 expectations, including a specific check against losing the requested-effects
 qualifier in the HTTP safety explanation.
+It also retains and checks the simplified follow-up answer. Two real selector
+probes supply the same relevant and irrelevant excerpts in opposite orders;
+both must select only the relevant page. Full API cases independently validate
+the final answer's pages, so selector success cannot substitute for grounded answers.
 
 The synthetic HTTP field guide covers cache validation, safe and idempotent
 methods, content negotiation, substantive overviews and irrelevant questions.
@@ -370,7 +415,7 @@ or run downgrade commands against the working database.
 
 - `atlas_api/llm_provider.py`: private transport, artifact identity, limits and usage.
 - `atlas_api/retrieval.py`: shared exact M04 SQL and authorization predicates.
-- `atlas_api/rag_context.py`: source-aware selection, untrusted prompts and audit contract.
+- `atlas_api/rag_context.py`: source-aware sampling, bounded relevance selection and prompts.
 - `atlas_api/chat_store.py` and `chat_service.py`: ownership, leases, streaming and publication.
 - `atlas_api/chat_routes.py`, `chat_models.py`, `chat_contracts.py`: HTTP and durable contracts.
 - `research-assistant.tsx` and `chat-stream.ts`: private inquiries and bounded SSE consumption.

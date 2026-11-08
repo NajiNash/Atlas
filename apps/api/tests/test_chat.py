@@ -1,6 +1,5 @@
 import asyncio
 import json
-import re
 from uuid import UUID, uuid4
 
 import pytest
@@ -25,9 +24,10 @@ from atlas_api.source_models import Source
 class ScriptedProvider:
     def __init__(self):
         self.answer = "Cache validators avoid downloading unchanged representations [S1]."
-        self.review_answer = None
+        self.selection_ids = None
         self.error = None
         self.after_delta = None
+        self.after_selection = None
         self.messages = []
 
     def identity(self):
@@ -45,25 +45,25 @@ class ScriptedProvider:
     async def stream(self, messages, result, *, schema=None):
         self.messages.append(messages)
         answer = self.answer
-        if "DRAFT" in json.loads(messages[-1]["content"]):
-            reviewed = self.review_answer if self.review_answer is not None else self.answer
-            labels = re.findall(r"\[(S[0-9]+)\]", reviewed)
+        if schema is not None:
+            payload = json.loads(messages[-1]["content"])
             answer = json.dumps(
                 {
-                    "audit_findings": [],
-                    "insufficient_evidence": False,
-                    "statements": [
-                        {"text": re.sub(r"\s*\[S[0-9]+\]", "", reviewed), "citations": labels}
-                    ],
+                    "evidence_ids": self.selection_ids
+                    if self.selection_ids is not None
+                    else [item["id"] for item in payload["EVIDENCE"]],
                 }
             )
         for part in (answer[:20], answer[20:]):
             result.text += part
             yield part
-            if self.after_delta:
+            if self.after_selection and schema is not None:
+                callback, self.after_selection = self.after_selection, None
+                callback()
+            if self.after_delta and schema is None:
                 callback, self.after_delta = self.after_delta, None
                 callback()
-            if self.error == "interrupted":
+            if self.error == "interrupted" and schema is None:
                 raise GenerationError("stream_interrupted")
 
 
@@ -150,12 +150,15 @@ def test_stream_persists_verified_answer_and_removes_deleted_evidence(chat):
         ("offline", "model_unavailable"),
         ("interrupted", "stream_interrupted"),
         ("invalid", "invalid_citations"),
+        ("invalid_source_mention", "invalid_citations"),
     ],
 )
 def test_failures_do_not_persist_success(chat, failure, code):
     client, _, provider, workspace, _, conversation = chat
     if failure == "invalid":
         provider.answer = "The response invents a nonexistent citation [S999]."
+    elif failure == "invalid_source_mention":
+        provider.answer = "Source S999 invents an unsupported reference."
     else:
         provider.error = failure
     stream = events(send(chat))
@@ -164,14 +167,31 @@ def test_failures_do_not_persist_success(chat, failure, code):
     assert turn["status"] == "failed" and turn["answer"] is None and turn["citations"] == []
 
 
-def test_deletion_during_generation_cannot_publish(chat):
+def test_explicit_source_mention_is_canonical_in_events_and_history(chat):
+    client, _, provider, workspace, _, conversation = chat
+    provider.answer = "Source S1 explains how validators allow cache reuse."
+    stream = events(send(chat))
+    assert stream[-1]["type"] == "done"
+    assert stream[-1]["text"] == "Source [S1] explains how validators allow cache reuse."
+    assert next(item for item in stream if item["type"] == "citations")["citations"][0][
+        "label"
+    ] == "S1"
+    turn = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()["turns"][0]
+    assert turn["answer"] == stream[-1]["text"]
+
+
+@pytest.mark.parametrize("phase", ["selection", "answer"])
+def test_deletion_during_generation_cannot_publish(chat, phase):
     client, engine, provider, workspace, source, conversation = chat
 
     def remove():
         with Session(engine) as db, db.begin():
             db.delete(db.get(Source, source))
 
-    provider.after_delta = remove
+    if phase == "selection":
+        provider.after_selection = remove
+    else:
+        provider.after_delta = remove
     stream = events(send(chat))
     assert stream[-1]["type"] == "error" and stream[-1]["code"] == "evidence_removed"
     history = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()
@@ -312,7 +332,8 @@ def test_workspace_deletion_cascades_answers_and_citations(chat):
 
 
 def test_deleting_uncited_context_also_redacts_the_answer(chat):
-    client, engine, _, workspace, source, conversation = chat
+    client, engine, provider, workspace, source, conversation = chat
+    provider.selection_ids = ["S1"]
     other = ready_source(
         engine,
         workspace,
@@ -337,20 +358,31 @@ def test_deleting_uncited_context_also_redacts_the_answer(chat):
     assert turn["citations"] == []
 
 
-def test_evidence_edit_is_canonical_and_revalidated_before_publication(chat):
-    client, _, provider, workspace, _, conversation = chat
-    provider.review_answer = "A matching ETag enables a 304 response and cache reuse. [S1]"
+def test_relevance_selection_narrows_answer_context_and_rejects_unknown_ids(chat):
+    client, engine, provider, workspace, _, conversation = chat
+    other = ready_source(engine, workspace, ["Wetland vegetation follows seasonal high water."])
+    indexing.reconcile(engine, client.app.state.source_queue)
+    indexing.process(engine, client.app.state.embedding_provider, other, 1)
+    provider.selection_ids = ["S2"]
+    provider.answer = "The selected excerpt describes this source fact [S1]."
     stream = events(send(chat))
-    assert stream[-1]["type"] == "done" and stream[-1]["text"] == provider.review_answer
+    assert stream[-1]["type"] == "done" and stream[-1]["text"] == provider.answer
     assert len(provider.messages) == 2
-    history = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()
-    assert history["turns"][0]["answer"] == provider.review_answer
-    provider.review_answer = "An editor must not invent this reference [S999]."
+    candidates = json.loads(provider.messages[0][-1]["content"])["EVIDENCE"]
+    supplied = json.loads(provider.messages[1][-1]["content"])["EVIDENCE"]
+    assert len(candidates) == 2 and len(supplied) == 1
+    assert supplied[0]["id"] == "S1" and supplied[0]["excerpt"] == candidates[1]["excerpt"]
+    references = next(item for item in stream if item["type"] == "citations")["citations"]
+    assert references[0]["text"] == candidates[1]["excerpt"]
+    with Session(engine) as db:
+        metadata = db.scalar(select(ChatTurn.retrieval_metadata))
+        assert len(metadata["context_chunks"]) == 2
+        assert len(metadata["answer_context_chunks"]) == 1
+    provider.selection_ids = ["S999"]
     stream = events(send(chat))
     assert stream[-1]["type"] == "error" and stream[-1]["code"] == "invalid_citations"
     history = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()
     assert history["turns"][-1]["answer"] is None
-
 
 def test_model_abstention_streams_friendly_text_without_internal_marker(chat):
     _, _, provider, _, _, _ = chat
@@ -359,7 +391,20 @@ def test_model_abstention_streams_friendly_text_without_internal_marker(chat):
     deltas = "".join(item["text"] for item in stream if item["type"] == "delta")
     assert "INSUFFICIENT_EVIDENCE" not in deltas
     assert deltas == stream[-1]["text"] and stream[-1]["outcome"] == "insufficient_evidence"
+    assert len(provider.messages) == 2
+
+
+def test_selection_abstention_does_not_generate_a_provisional_claim(chat):
+    client, _, provider, workspace, _, conversation = chat
+    provider.selection_ids = []
+    stream = events(send(chat))
     assert len(provider.messages) == 1
+    assert stream[-1]["type"] == "done"
+    assert stream[-1]["outcome"] == "insufficient_evidence"
+    assert next(item for item in stream if item["type"] == "citations")["citations"] == []
+    turn = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()["turns"][0]
+    assert turn["answer"] == stream[-1]["text"] and turn["citations"] == []
+    assert provider.answer not in turn["answer"]
 
 
 def test_overview_samples_source_order_without_ranking_generic_question_words(chat):

@@ -4,11 +4,10 @@
 
 Atlas is an AI knowledge and research platform, being built one milestone at a time. Milestone 01 established the visual identity and technical foundation. Milestone 02 adds email/password accounts, server-side sessions, and persistent personal workspaces while preserving the public site, motion, and accessible workspace shell.
 
-Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. Milestone 05 adds private research conversations, streamed answers grounded in selected excerpts, and inspectable source references. Optional local Ollama inference uses the pinned Qwen3 4B instruction model. Research agents remain planned. The public workflow is a conceptual preview.
+Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. Milestone 05 adds private research conversations, streamed answers grounded in selected excerpts, and inspectable source references. Optional local Ollama inference uses the pinned Qwen3.5 4B model in non-thinking mode. Research agents remain planned. The public workflow is a conceptual preview.
 
-**M05 is incomplete and in draft review.** Deterministic contracts pass, but the
-configured local model still fails a required overview faithfulness regression.
-See [the acceptance evidence and remaining blocker](docs/m05-rag-chat.md#acceptance-status--incomplete).
+M05 includes reproducible real-model quality gates alongside deterministic tests.
+See [acceptance evidence and operating limits](docs/m05-rag-chat.md#acceptance-evidence).
 
 ## Run on Windows 11
 
@@ -44,10 +43,10 @@ The database, Redis, source storage, and model cache volumes persist after `down
 
 ```powershell
 docker compose --profile llm up --build -d --wait
-docker compose exec -T ollama ollama pull qwen3:4b-instruct
+docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
 ```
 
-The model download is about 2.5 GB; allow roughly 4.1 GiB of inference RAM plus the existing stack. It uses four CPU threads and a persistent cache, with no exposed inference port. [M05 operations, architecture and evaluation](docs/m05-rag-chat.md) explains source selection, citations, private history, safe failures and hosted configuration. Stopping Ollama leaves M01–M04 available.
+The model download is about 3.3 GB; measured inference RAM was about 4.4–4.8 GiB under a 6 GiB cap, plus the existing stack. The tested Docker memory budget was 7.58 GiB on a 16 GB laptop. It uses four CPU threads and a persistent cache, with no exposed inference port. [M05 operations, architecture and evaluation](docs/m05-rag-chat.md) explains source selection, citations, private history, safe failures and hosted configuration. Stopping Ollama leaves M01–M04 available.
 
 ## Native development with hot reload
 

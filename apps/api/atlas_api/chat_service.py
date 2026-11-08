@@ -25,13 +25,14 @@ from atlas_api.models import Membership, now
 from atlas_api.rag_context import (
     OVERVIEW,
     build_prompt,
+    canonicalize_references,
     contextual_query,
-    edit_schema,
     overview_passages,
     passage,
-    read_edit,
-    review_prompt,
+    resolve_selection,
     select_context,
+    selection_prompt,
+    selection_schema,
     validate_answer,
 )
 from atlas_api.retrieval import Passage, rank_passages
@@ -43,7 +44,7 @@ SAFE_ERRORS = {
     "context_limit": "This inquiry exceeds the context budget. Narrow the question or sources.",
     "output_limit": "The answer exceeded its output budget. Try a narrower question.",
     "response_limit": "The model returned too much text. Try a narrower question.",
-    "invalid_review": "Atlas could not check the answer against its evidence. Try rephrasing.",
+    "invalid_selection": "Atlas could not select relevant evidence. Try rephrasing.",
     "invalid_citations": "Atlas could not validate the references. Try rephrasing the question.",
     "stream_interrupted": "The answer was interrupted. Retry when the model is available.",
     "evidence_removed": "The source evidence or your access changed. Refresh the conversation.",
@@ -64,6 +65,7 @@ class Prepared:
     overview: bool
     incomplete: int
     abstention: str | None
+    answer_evidence: list[Passage] | None = None
 
 
 def check_live(
@@ -234,7 +236,10 @@ def publish(
             if not source or not index or index.status != "indexed":
                 raise GenerationError("evidence_removed")
         for label in labels:
-            item = prepared.evidence[int(label[1:]) - 1]
+            evidence = (
+                prepared.evidence if prepared.answer_evidence is None else prepared.answer_evidence
+            )
+            item = evidence[int(label[1:]) - 1]
             # Keep deletion serialized with the final answer/citation transaction.
             source = db.scalar(
                 select(Source)
@@ -269,6 +274,14 @@ def publish(
             "overview": prepared.overview,
             "incomplete_sources": prepared.incomplete,
             "context_chunks": [str(item.chunk_id) for item in prepared.evidence],
+            "answer_context_chunks": [
+                str(item.chunk_id)
+                for item in (
+                    prepared.evidence
+                    if prepared.answer_evidence is None
+                    else prepared.answer_evidence
+                )
+            ],
             "profile": PROFILE_ID,
         }
         conversation.updated_at = now()
@@ -297,21 +310,60 @@ async def events(
             )
             yield event("status", message="Selecting source evidence")
             prepared = await anyio.to_thread.run_sync(prepare, request, workspace_id, body, turn_id)
+            settings = request.app.state.settings
+            selection_usage = {}
+            last_check = monotonic()
+            if not prepared.abstention:
+                await request.app.state.llm.check()
+                if not prepared.overview:
+                    yield event("status", message="Checking passage relevance")
+                    selection = Generation()
+                    messages = selection_prompt(
+                        prepared.messages, settings.llm_context_tokens, settings.llm_output_tokens
+                    )
+                    async with aclosing(
+                        request.app.state.llm.stream(
+                            messages, selection, schema=selection_schema(len(prepared.evidence))
+                        )
+                    ) as upstream:
+                        async for _ in upstream:
+                            if await request.is_disconnected():
+                                return
+                            if monotonic() - last_check >= 1:
+                                await anyio.to_thread.run_sync(
+                                    check_live, request, workspace_id, body, turn_id,
+                                    list({item.source_id for item in prepared.evidence}),
+                                )
+                                last_check = monotonic()
+                    selected = resolve_selection(selection.text, prepared.evidence)
+                    prepared.answer_evidence = selected
+                    selection_usage = {
+                        f"selection_{key}": value for key, value in selection.usage.items()
+                    }
+                    await anyio.to_thread.run_sync(
+                        check_live, request, workspace_id, body, turn_id,
+                        list({item.source_id for item in prepared.evidence}),
+                    )
+                    if not selected:
+                        prepared.abstention = "insufficient_evidence"
+                    else:
+                        payload = json.loads(prepared.messages[-1]["content"])
+                        prepared.messages = build_prompt(
+                            body.question, selected, payload["untrusted_history"], False,
+                            settings.llm_context_tokens, settings.llm_output_tokens,
+                        )
             result = Generation()
             if prepared.abstention:
                 result.text = ABSTENTIONS[prepared.abstention]
                 labels = []
                 yield event("delta", text=result.text)
             else:
-                await request.app.state.llm.check()
                 yield event(
                     "status",
                     message="Reading sampled excerpts"
-                    if prepared.overview
-                    else "Writing from evidence",
+                    if prepared.overview else "Writing from evidence",
                     incomplete_sources=prepared.incomplete,
                 )
-                last_check = monotonic()
                 visible_chars = 0
                 async with aclosing(
                     request.app.state.llm.stream(prepared.messages, result)
@@ -321,11 +373,7 @@ async def events(
                             return
                         if monotonic() - last_check >= 1:
                             await anyio.to_thread.run_sync(
-                                check_live,
-                                request,
-                                workspace_id,
-                                body,
-                                turn_id,
+                                check_live, request, workspace_id, body, turn_id,
                                 list({item.source_id for item in prepared.evidence}),
                             )
                             last_check = monotonic()
@@ -334,58 +382,22 @@ async def events(
                         if not (marker.startswith(candidate) or candidate.startswith(marker)):
                             yield event("delta", text=result.text[visible_chars:])
                             visible_chars = len(result.text)
-                labels = validate_answer(result.text, len(prepared.evidence))
-                if not result.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
-                    await anyio.to_thread.run_sync(
-                        check_live,
-                        request,
-                        workspace_id,
-                        body,
-                        turn_id,
-                        list({item.source_id for item in prepared.evidence}),
-                    )
-                    yield event("status", message="Checking the answer against evidence")
-                    settings = request.app.state.settings
-                    messages = review_prompt(
-                        prepared.messages,
-                        result.text,
-                        settings.llm_context_tokens,
-                        settings.llm_output_tokens,
-                    )
-                    draft_usage = result.usage
-                    reviewed = Generation()
-                    async with aclosing(
-                        request.app.state.llm.stream(
-                            messages, reviewed, schema=edit_schema(len(prepared.evidence))
-                        )
-                    ) as upstream:
-                        async for _ in upstream:
-                            if await request.is_disconnected():
-                                return
-                            if monotonic() - last_check >= 1:
-                                await anyio.to_thread.run_sync(
-                                    check_live,
-                                    request,
-                                    workspace_id,
-                                    body,
-                                    turn_id,
-                                    list({item.source_id for item in prepared.evidence}),
-                                )
-                                last_check = monotonic()
-                    edit = read_edit(reviewed.text)
-                    reviewed.text = edit.render(len(prepared.evidence))
-                    reviewed.usage = {
-                        "review_flagged_claims": len(edit.audit_findings),
-                        **{f"draft_{key}": value for key, value in draft_usage.items()},
-                        **{f"review_{key}": value for key, value in reviewed.usage.items()},
-                    }
-                    result = reviewed
-                    labels = validate_answer(result.text, len(prepared.evidence))
+                evidence = (
+                    prepared.evidence
+                    if prepared.answer_evidence is None
+                    else prepared.answer_evidence
+                )
+                result.text = canonicalize_references(result.text, len(evidence))
+                labels = validate_answer(result.text, len(evidence))
                 if result.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
                     prepared.abstention = "insufficient_evidence"
                     result.text = ABSTENTIONS["insufficient_evidence"]
                     if not visible_chars:
                         yield event("delta", text=result.text)
+            result.usage = {
+                **selection_usage,
+                **{f"answer_{key}": value for key, value in result.usage.items()},
+            }
             if await request.is_disconnected():
                 return
             references = await anyio.to_thread.run_sync(

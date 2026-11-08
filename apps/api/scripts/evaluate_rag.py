@@ -4,6 +4,7 @@ Run in the API container with Ollama and the M04 embedding service available.
 The generated report contains synthetic questions and answers only.
 """
 
+import asyncio
 import json
 import re
 import sys
@@ -12,6 +13,16 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+
+from atlas_api.config import Settings
+from atlas_api.llm_provider import Generation, HTTPProvider
+from atlas_api.rag_context import (
+    build_prompt,
+    resolve_selection,
+    selection_prompt,
+    selection_schema,
+)
+from atlas_api.retrieval import Passage
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from pdf_fixture import pdf_bytes  # noqa: E402
@@ -57,6 +68,57 @@ CASES = [
     ("irrelevant", "What is the current price of an airline ticket to Mars?", set(), []),
 ]
 
+
+def overstates_method_safety(answer: str) -> bool:
+    """Known faithfulness regression: requested effects are not all effects."""
+    return bool(
+        re.search(
+            r"safe[^.!?]{0,100}(?:do not|don.t|never) (?:alter|modify|change) "
+            r"(?:(?:the )?server state|it\b)",
+            answer.lower(),
+        )
+    )
+
+
+async def check_relevance_selection() -> list[dict]:
+    """Irrelevant passages must be excluded in either server ranking order."""
+    settings = Settings()
+    provider = HTTPProvider(settings)
+    results = []
+    try:
+        await provider.check()
+        for order in ([1, 0], [0, 1]):
+            evidence = [
+                Passage(
+                    source_id=uuid4(), chunk_id=uuid4(), title="HTTP field guide.pdf",
+                    kind="pdf", text=PAGES[page], ordinal=page, start_offset=0,
+                    end_offset=len(PAGES[page]), page_number=page + 1, url=None, similarity=0.8,
+                )
+                for page in order
+            ]
+            original = build_prompt(
+                CASES[0][1], evidence, [], False,
+                settings.llm_context_tokens, settings.llm_output_tokens,
+            )
+            messages = selection_prompt(
+                original, settings.llm_context_tokens, settings.llm_output_tokens
+            )
+            generation = Generation()
+            started = time.monotonic()
+            async with asyncio.timeout(settings.llm_timeout_seconds):
+                async for _ in provider.stream(messages, generation, schema=selection_schema(2)):
+                    pass
+            selected = resolve_selection(generation.text, evidence)
+            assert len(selected) == 1 and selected[0].page_number == 1, (
+                "The relevance selector retained an unrelated passage or discarded the answer"
+            )
+            results.append({
+                "evidence_order": order, "selected_page": selected[0].page_number,
+                "seconds": round(time.monotonic() - started, 2),
+            })
+        return results
+    finally:
+        await provider.client.aclose()
 
 def main() -> None:
     report = {"cases": [], "contract_passed": False}
@@ -151,11 +213,7 @@ def main() -> None:
                 )
                 # A real previous answer dropped the source's "requested" qualifier.
                 # Catch this specific factual overstatement separately from reference integrity.
-                if name in {"methods", "overview"} and re.search(
-                    r"safe[^.!?]{0,100}(?:do not|don.t|never) (?:alter|modify|change) "
-                    r"(?:(?:the )?server state|it\b)",
-                    lower,
-                ):
+                if name in {"methods", "overview"} and overstates_method_safety(result["answer"]):
                     supported = False
                 result.update(name=name, expected_evidence=sorted(pages), supported=supported)
                 report["cases"].append(result)
@@ -164,8 +222,13 @@ def main() -> None:
                 assert supported, f"Evidence expectation failed for {name}"
 
             followup = ask("Explain that more simply.", conversations[1], [source["id"]])
+            report["followup"] = followup
+            Path("/tmp/atlas-m05-evaluation.json").write_text(json.dumps(report, indent=2))
             assert followup["references"] and all(
                 item["page_number"] == 2 for item in followup["references"]
+            )
+            assert not overstates_method_safety(followup["answer"]), (
+                "Simplification must preserve requested/intended-effect qualifiers"
             )
             history = request("GET", base + "/conversations/" + conversations[1])
             assert (
@@ -253,6 +316,7 @@ def main() -> None:
                 for turn in history["turns"]
             )
             report["deletion_redaction"] = True
+            report["relevance_probes"] = asyncio.run(check_relevance_selection())
             report["supported_cases"] = sum(case["supported"] for case in report["cases"])
             Path("/tmp/atlas-m05-evaluation.json").write_text(json.dumps(report, indent=2))
         finally:

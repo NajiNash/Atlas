@@ -194,33 +194,44 @@ Three new browser regressions first reproduced the reported defects: a 1:1 closi
 The closing CTA's dark focus ring contrasts **14.11:1** against its chartreuse surround. These targeted regression checks do not constitute a complete accessibility certification or verification on every browser engine.
 
 
-## M05 review evidence — 2026-11-08
+## M05 verification — 2026-11-08
 
-M05 remains **incomplete** because the required real-model overview faithfulness
-case fails. See [the exact acceptance evidence](m05-rag-chat.md#acceptance-status--incomplete).
-Passing deterministic CI must not be treated as real-model acceptance.
+The final local pipeline passed both cold and warm complete real-model workflows.
+See [acceptance evidence and the rejected alternatives](m05-rag-chat.md#acceptance-evidence).
+Deterministic CI and real-model quality remain separately identified checks.
 
-- Current-source Ruff and PostgreSQL/Redis pytest: **122 passed**. This includes
-  private ownership, cross-user rejection, selected-source scope, invalid citations,
-  schema validation, token limits, outage, timeout, duplicate requests, cancellation,
-  source/workspace cascades, and uncited-context deletion redaction.
+- Ruff and the full PostgreSQL/Redis pytest suite: **136 passed**. Coverage includes
+  private ownership, cross-user/workspace rejection, selected-source scope,
+  relevance-map narrowing and rebasing, malformed/unknown identifiers, strict
+  paragraph citations, bounded reference-format repair, outage, timeout, duplicate
+  requests, cancellation, and deletion during selection or generation.
+- A targeted deletion regression also passed after being strengthened to exclude
+  the subsequently deleted passage from generation while retaining it in selector
+  provenance. Deleting it still redacts the stored answer.
 - Frontend component/SSE tests: **27 passed**; ESLint, strict TypeScript and the
   production build passed.
-- Full Playwright suite: **24 passed**, serially with all integration flags enabled.
-  These browser contracts use the labeled provider double with actual PDF extraction,
-  PostgreSQL, Redis/RQ and BGE indexing. Stop is checked against a durable `cancelled`
-  turn. Desktop/mobile layouts and citation focus restoration were inspected.
-- Real M04 PDF indexing, paraphrased page retrieval, service restart and deletion:
-  **passed**. The unchanged BGE evaluation retained Recall@5 **1.0**, MRR **1.0**,
-  and Top-1 **1.0** on 11 labeled queries over 12 synthetic passages.
-- Logical backup restore and migration round trips were verified in an isolated
-  PostgreSQL instance. All original rows across nine M04 tables matched exactly
-  after the working upgrade and integration tests. Docker volumes were retained.
-- Final real local generation attempt: cache, method comparison and negotiation
-  passed their gates; the overview gate failed. The harness stopped and returned
-  nonzero. The final complete real-model workflow is **not accepted**.
+- Final full Playwright suite: **24 passed**, serially with all integration flags.
+  These contracts use the labeled provider double with actual PDF extraction,
+  PostgreSQL, Redis/RQ and BGE indexing. They verify durable cancellation, reload,
+  citation inspection, keyboard focus restoration and desktop/mobile layout.
+  Rendered desktop/mobile output was inspected.
+- The final browser run and real M04 PDF indexing, paraphrased page retrieval,
+  service restart and deletion workflow passed with the Ollama container stopped.
+  The normal API, workers, web and optional Ollama service were restored afterward.
+- The unchanged BGE evaluation retained Recall@5 **1.0**, MRR **1.0**, and Top-1
+  **1.0** on 11 labeled queries over 12 synthetic passages (two irrelevant queries).
+- Logical backup restore and reversible migration round trips passed in isolated
+  PostgreSQL. Original rows across nine M04 tables matched exactly after the
+  working upgrade and integration tests; Docker volumes were retained.
+- Real local generation: **8/8 quality cases passed in each of two complete runs**,
+  plus simplified follow-up/history reload, source-deletion redaction, workspace
+  cleanup and both relevance-order probes. The harness returned zero and both
+  reports recorded `contract_passed: true`. Answers were separately reviewed
+  against their actual excerpts. These are finite regression results, not a
+  general factual-reliability score.
 
-The retained synthetic logs are under ignored `.tmp/`; no model weights, database
-backup, private documents, credentials or runtime artifacts are committed. The
-manual real-model workflow file is provided, but execution in GitHub is not claimed.
-The pre-existing Starlette TestClient adapter deprecation warning remains non-blocking.
+Synthetic reports and logs remain under ignored `.tmp/`. No weights, backups,
+private documents, credentials or runtime artifacts are committed. The manual
+real-model GitHub workflow is supplied; execution there is not claimed. Normal
+push/pull-request quality CI uses the explicit provider double. The pre-existing
+Starlette TestClient adapter deprecation warning remains non-blocking.

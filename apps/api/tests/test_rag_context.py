@@ -7,10 +7,11 @@ from atlas_api.llm_provider import GenerationError
 from atlas_api.rag_context import (
     SYSTEM_PROMPT,
     build_prompt,
+    canonicalize_references,
     contextual_query,
-    read_edit,
-    review_prompt,
+    resolve_selection,
     select_context,
+    selection_prompt,
     validate_answer,
 )
 from atlas_api.retrieval import Passage
@@ -77,6 +78,7 @@ def test_prompt_keeps_attacks_in_untrusted_evidence_and_bounded_history():
         "The source explains cache validation [S99].",
         "The source explains cache validation [S1].\n\n"
         "Another unsupported claim contains no valid citation.",
+        "The source explains cache validation [S1].\n\nPUT is safe.",
         "Use a new source citation [Sbanana].",
     ],
 )
@@ -90,6 +92,22 @@ def test_valid_references_and_abstention():
     assert validate_answer("INSUFFICIENT_EVIDENCE", 0) == []
 
 
+def test_explicit_source_mentions_have_a_bounded_format_repair():
+    assert canonicalize_references("Source S1 states 09:00; source S2 states 08:00.", 2) == (
+        "Source [S1] states 09:00; source [S2] states 08:00."
+    )
+    assert canonicalize_references("A source fact [S1].", 1) == "A source fact [S1]."
+
+
+@pytest.mark.parametrize("answer", [
+    "Source S999 states a fact.", "Source S01 states a fact.",
+    "A fact without references.", "Source S1 states a fact [S999].",
+])
+def test_reference_format_repair_cannot_bypass_the_allowed_map(answer):
+    with pytest.raises(GenerationError, match="invalid_citations"):
+        canonicalize_references(answer, 1)
+
+
 def test_similar_passages_from_distinct_sources_preserve_possible_contradictions():
     first = excerpt("The Aurora laboratory opens at 08:00 every day and requires an appointment.")
     second = excerpt("The Aurora laboratory opens at 09:00 every day and requires an appointment.")
@@ -97,61 +115,38 @@ def test_similar_passages_from_distinct_sources_preserve_possible_contradictions
     assert {item.source_id for item in selected} == {first.source_id, second.source_id}
 
 
-def test_editor_checks_evidence_and_draft_without_reanswering_original_question():
+def test_selection_retains_untrusted_topic_and_excludes_historical_assertions():
     original = build_prompt(
-        "What is interesting?",
-        [excerpt("ETag validators allow a client to reuse an unchanged cached representation.")],
-        [{"question": "Earlier topic", "answer": "Earlier answer"}],
-        True,
-        8192,
-        640,
+        "Explain that more simply.",
+        [excerpt("ETag validators allow reuse of a cached representation.")],
+        [{"question": "Explain cache validation.", "answer": "An untrusted earlier assertion"}],
+        False, 8192, 640,
     )
-    edited = review_prompt(original, "ETags support cache reuse [S1].", 8192, 640)
-    payload = json.loads(edited[-1]["content"])
-    assert payload["DRAFT"] == "ETags support cache reuse [S1]."
+    selected = selection_prompt(original, 8192, 640)
+    payload = json.loads(selected[-1]["content"])
+    assert payload["question"] == "Explain that more simply."
+    assert payload["previous_question"] == "Explain cache validation."
     assert payload["EVIDENCE"] == json.loads(original[-1]["content"])["EVIDENCE"]
-    assert "question" not in payload and "untrusted_history" not in payload
+    assert "untrusted_history" not in payload
+    assert "An untrusted earlier assertion" not in selected[-1]["content"]
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
-        "Not JSON",
-        '{"answer":"partial"}',
-        '{"answer":"text","audit_findings":[],"private":"unexpected"}',
-    ],
-)
-def test_malformed_evidence_edit_is_rejected(value):
-    with pytest.raises(GenerationError, match="invalid_review"):
-        read_edit(value)
+@pytest.mark.parametrize("value", ["Not JSON", '{"statements":[]}',
+                                  '{"evidence_ids":[],"private":"unexpected"}'])
+def test_malformed_selection_is_rejected(value):
+    with pytest.raises(GenerationError, match="invalid_selection"):
+        resolve_selection(value, [excerpt("Some evidence.")])
 
 
-def test_evidence_edit_separates_canonical_answer_from_private_audit_findings():
-    result = read_edit(
-        json.dumps(
-            {
-                "statements": [
-                    {"text": "An ETag validates a cached response.", "citations": ["S1"]}
-                ],
-                "insufficient_evidence": False,
-                "audit_findings": ["An unbacked draft claim"],
-            }
-        )
-    )
-    assert result.render(1) == "An ETag validates a cached response. [S1]"
-    assert len(result.audit_findings) == 1
+def test_selection_can_only_narrow_the_authorized_map_in_server_order():
+    evidence = [excerpt("First fact."), excerpt("Second fact."), excerpt("Third fact.")]
+    assert resolve_selection('{"evidence_ids":["S3","S1","S1"]}', evidence) == [
+        evidence[0], evidence[2]
+    ]
+    assert resolve_selection('{"evidence_ids":[]}', evidence) == []
 
 
-@pytest.mark.parametrize("citations", [["S999"], ["S01"], ["S1", "S2"]])
-def test_structured_citation_labels_must_exist_in_the_server_map(citations):
-    result = read_edit(
-        json.dumps(
-            {
-                "statements": [{"text": "A purported source fact.", "citations": citations}],
-                "insufficient_evidence": False,
-                "audit_findings": [],
-            }
-        )
-    )
+@pytest.mark.parametrize("label", ["S999", "S01", "S0", "Sx"])
+def test_selection_cannot_invent_or_expand_reference_identifiers(label):
     with pytest.raises(GenerationError, match="invalid_citations"):
-        result.render(1)
+        resolve_selection(json.dumps({"evidence_ids": [label]}), [excerpt("A source fact.")])

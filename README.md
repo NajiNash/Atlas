@@ -6,6 +6,10 @@ Atlas is an AI knowledge and research platform, being built one milestone at a t
 
 Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. Milestone 05 adds private research conversations, streamed answers grounded in selected excerpts, and inspectable source references. Optional local Ollama inference uses the pinned Qwen3 4B instruction model. Research agents remain planned. The public workflow is a conceptual preview.
 
+**M05 is incomplete and in draft review.** Deterministic contracts pass, but the
+configured local model still fails a required overview faithfulness regression.
+See [the acceptance evidence and remaining blocker](docs/m05-rag-chat.md#acceptance-status--incomplete).
+
 ## Run on Windows 11
 
 Install Git, VS Code, and Docker Desktop with the WSL2 backend; switch Docker to Linux containers and ensure it is running. In PowerShell, from the repository root:

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from uuid import UUID, uuid4
 
 import pytest
@@ -41,11 +42,21 @@ class ScriptedProvider:
         if self.error == "offline":
             raise GenerationError()
 
-    async def stream(self, messages, result):
+    async def stream(self, messages, result, *, schema=None):
         self.messages.append(messages)
         answer = self.answer
-        if "DRAFT" in json.loads(messages[-1]["content"]) and self.review_answer is not None:
-            answer = self.review_answer
+        if "DRAFT" in json.loads(messages[-1]["content"]):
+            reviewed = self.review_answer if self.review_answer is not None else self.answer
+            labels = re.findall(r"\[(S[0-9]+)\]", reviewed)
+            answer = json.dumps(
+                {
+                    "audit_findings": [],
+                    "insufficient_evidence": False,
+                    "statements": [
+                        {"text": re.sub(r"\s*\[S[0-9]+\]", "", reviewed), "citations": labels}
+                    ],
+                }
+            )
         for part in (answer[:20], answer[20:]):
             result.text += part
             yield part
@@ -270,7 +281,7 @@ def test_selected_unindexed_source_and_empty_workspace_abstain(chat):
 def test_timeout_fails_without_complete_answer(chat):
     client, _, provider, workspace, _, conversation = chat
 
-    async def stalled(messages, result):
+    async def stalled(messages, result, *, schema=None):
         await asyncio.sleep(1)
         yield "never"
 
@@ -328,7 +339,7 @@ def test_deleting_uncited_context_also_redacts_the_answer(chat):
 
 def test_evidence_edit_is_canonical_and_revalidated_before_publication(chat):
     client, _, provider, workspace, _, conversation = chat
-    provider.review_answer = "A matching ETag enables a 304 response and cache reuse [S1]."
+    provider.review_answer = "A matching ETag enables a 304 response and cache reuse. [S1]"
     stream = events(send(chat))
     assert stream[-1]["type"] == "done" and stream[-1]["text"] == provider.review_answer
     assert len(provider.messages) == 2
@@ -339,3 +350,51 @@ def test_evidence_edit_is_canonical_and_revalidated_before_publication(chat):
     assert stream[-1]["type"] == "error" and stream[-1]["code"] == "invalid_citations"
     history = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()
     assert history["turns"][-1]["answer"] is None
+
+
+def test_model_abstention_streams_friendly_text_without_internal_marker(chat):
+    _, _, provider, _, _, _ = chat
+    provider.answer = "INSUFFICIENT_EVIDENCE: this topic is absent from the supplied source."
+    stream = events(send(chat))
+    deltas = "".join(item["text"] for item in stream if item["type"] == "delta")
+    assert "INSUFFICIENT_EVIDENCE" not in deltas
+    assert deltas == stream[-1]["text"] and stream[-1]["outcome"] == "insufficient_evidence"
+    assert len(provider.messages) == 1
+
+
+def test_overview_samples_source_order_without_ranking_generic_question_words(chat):
+    client, engine, provider, workspace, _, _ = chat
+    source = ready_source(
+        engine,
+        workspace,
+        [
+            "ETag validators allow reuse of unchanged representations after a 304 response.",
+            "Safe methods are defined by requested semantics, and are also idempotent methods.",
+        ],
+    )
+    indexing.reconcile(engine, client.app.state.source_queue)
+    indexing.process(engine, client.app.state.embedding_provider, source, 1)
+    stream = events(
+        send(
+            chat,
+            source_ids=[str(source)],
+            question="What are the most interesting insights in this document?",
+        )
+    )
+    assert stream[-1]["type"] == "done" and stream[-1]["outcome"] == "overview"
+    evidence = json.loads(provider.messages[0][-1]["content"])["EVIDENCE"]
+    assert [item["page"] for item in evidence] == [1, 2]
+
+
+def test_embedding_query_limit_is_distinct_from_inference_outage(chat):
+    from atlas_api.embedding_profile import QueryTooLong
+
+    client, _, provider, _, _, _ = chat
+
+    def too_long(query):
+        raise QueryTooLong
+
+    client.app.state.embedding_provider.encode_query = too_long
+    stream = events(send(chat))
+    assert stream[-1]["type"] == "error" and stream[-1]["code"] == "context_limit"
+    assert not provider.messages

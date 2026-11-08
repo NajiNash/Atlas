@@ -184,8 +184,8 @@ export function Workspace({ user }: { user?: CurrentUser }) {
               <span className="eyebrow">BUILT ONE CHAPTER AT A TIME</span>
               <h3>The map is just beginning.</h3>
               <p>
-                Extract and search passages from your sources. Grounded answers
-                and research workflows are on the horizon.
+                Extract, search and discuss passages from your sources. Inspect
+                the evidence behind each answer.
               </p>
               <Link className="text-link" href="/#approach">
                 Discover the approach <ArrowRight size={15} />

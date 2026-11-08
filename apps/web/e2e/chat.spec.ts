@@ -62,8 +62,15 @@ test("streams a private inquiry, inspects citations, reloads and redacts deleted
   await expect(desk.getByRole("status").filter({ hasText: "Generation stopped" })).toBeVisible();
   await expect(desk.locator(".research-turn[aria-busy]")).toHaveCount(0);
   expect(submissions).toHaveLength(1);
+  const inquiry = new URL(page.url()).searchParams.get("inquiry");
+  await expect.poll(async () => {
+    const history = await page.request.get(
+      `/api/atlas/workspaces/${workspace}/conversations/${inquiry}`,
+    );
+    return (await history.json()).turns.at(-1)?.status;
+  }).toBe("cancelled");
   await page.reload();
-  await expect(desk.getByText(/did not finish|still in progress/)).toBeVisible();
+  await expect(desk.getByText(/did not finish/)).toBeVisible();
 
   await library.getByRole("button", { name: /Delete source Protocol field guide/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Permanently delete source" }).click();

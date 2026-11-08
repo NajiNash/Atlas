@@ -69,7 +69,7 @@ export function SemanticSearch({
       <h3 id="semantic-title">Search by meaning</h3>
       <p className="muted" id="semantic-help">
         Find excerpts from indexed sources using a question or a phrase.
-        Results are passages from your library. Atlas does not generate an answer.
+        Results are passages from your library. Ask the research desk above for a generated answer.
       </p>
       <form onSubmit={submit} className="semantic-form">
         <label htmlFor="semantic-query">Search workspace sources</label>

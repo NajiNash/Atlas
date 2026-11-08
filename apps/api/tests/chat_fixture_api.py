@@ -19,13 +19,21 @@ class ContractProvider:
     async def check(self):
         return None
 
-    async def stream(self, messages, result):
+    async def stream(self, messages, result, *, schema=None):
         payload = json.loads(messages[-1]["content"])
-        question = payload["question"]
+        question = payload.get("question", "")
         if "model failure" in question.lower():
             raise GenerationError()
         text = payload["EVIDENCE"][0]["excerpt"]
         answer = f"The source describes this point. {text[:240]} [S1]"
+        if "DRAFT" in payload:
+            answer = json.dumps(
+                {
+                    "audit_findings": [],
+                    "insufficient_evidence": False,
+                    "statements": [{"text": answer.removesuffix(" [S1]"), "citations": ["S1"]}],
+                }
+            )
         for offset in range(0, len(answer), 12):
             part = answer[offset : offset + 12]
             result.text += part

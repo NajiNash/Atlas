@@ -45,7 +45,9 @@ def test_local_model_identity_stream_controls_and_usage(model, thinking):
             pieces = [
                 piece
                 async for piece in provider.stream(
-                    [{"role": "user", "content": "Question"}], result
+                    [{"role": "user", "content": "Question"}],
+                    result,
+                    schema={"type": "object", "properties": {}},
                 )
             ]
         assert pieces == ["Hello ", "[S1]"] and result.text == "Hello [S1]"
@@ -54,6 +56,9 @@ def test_local_model_identity_stream_controls_and_usage(model, thinking):
         assert seen[0].get("think", False) is thinking
         assert seen[0]["messages"][-1]["content"] == "Question"
         assert seen[0]["options"]["num_ctx"] == 8192
+        assert seen[0]["format"] == {"type": "object", "properties": {}}
+        assert seen[0]["options"]["temperature"] == 0
+        assert seen[0]["options"]["repeat_penalty"] == 1.0
 
     asyncio.run(run())
 
@@ -117,11 +122,14 @@ def test_hosted_stream_is_explicit_and_never_sends_credentials_in_payload():
             assert [
                 part
                 async for part in provider.stream(
-                    [{"role": "user", "content": "untrusted text"}], result
+                    [{"role": "user", "content": "untrusted text"}],
+                    result,
+                    schema={"type": "object", "properties": {}},
                 )
             ] == ["Supported [S1]"]
         assert len(seen) == 1 and seen[0].url.host == "configured.example"
         assert seen[0].headers["Authorization"] == "Bearer test-only-key"
+        assert json.loads(seen[0].content)["response_format"]["type"] == "json_schema"
         assert b"test-only-key" not in seen[0].content
         assert "test-only-key" not in str(provider.identity())
         assert result.usage == {"total_tokens": 21}

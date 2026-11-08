@@ -47,7 +47,13 @@ async def bounded_lines(response: httpx.Response) -> AsyncIterator[str]:
 class LLMProvider(Protocol):
     def identity(self) -> dict[str, str | int]: ...
     async def check(self) -> None: ...
-    def stream(self, messages: list[dict[str, str]], result: Generation) -> AsyncIterator[str]: ...
+    def stream(
+        self,
+        messages: list[dict[str, str]],
+        result: Generation,
+        *,
+        schema: dict | None = None,
+    ) -> AsyncIterator[str]: ...
 
 
 def token_bound(messages: list[dict[str, str]]) -> int:
@@ -102,7 +108,11 @@ class HTTPProvider:
             raise GenerationError() from exc
 
     async def stream(
-        self, messages: list[dict[str, str]], result: Generation
+        self,
+        messages: list[dict[str, str]],
+        result: Generation,
+        *,
+        schema: dict | None = None,
     ) -> AsyncIterator[str]:
         settings = self.settings
         if token_bound(messages) + settings.llm_output_tokens > settings.llm_context_tokens:
@@ -127,6 +137,7 @@ class HTTPProvider:
                     "num_predict": settings.llm_output_tokens,
                     "num_thread": 4,
                     "seed": 17,
+                    "repeat_penalty": 1.1,
                 },
             )
         else:
@@ -135,6 +146,20 @@ class HTTPProvider:
                 max_tokens=settings.llm_output_tokens,
                 stream_options={"include_usage": True},
             )
+        if schema is not None:
+            if local:
+                payload["format"] = schema
+                payload["options"].update(temperature=0, repeat_penalty=1.0)
+            else:
+                payload["temperature"] = 0
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "atlas_evidence_edit",
+                        "strict": True,
+                        "schema": schema,
+                    },
+                }
         path = "/api/chat" if local else "/chat/completions"
         finished = False
         try:

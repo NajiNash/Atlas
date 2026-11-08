@@ -43,7 +43,8 @@ Trace registration from `auth-form.tsx` through the allowlisted Next.js route ha
 2. Follow `chat_routes.py` into `chat_store.py`: session authorization, private ownership, source selection, idempotent request IDs, leases and the global generation claim.
 3. Compare `retrieval.py` with M04's search route. SQL authorization and active-profile filtering happen before ranking.
 4. Read `rag_context.py` for query contextualization, diversity, boilerplate suppression, byte-based token bounds and untrusted JSON evidence. Retrieval finds candidates; it does not establish truth.
-5. Follow `chat_service.py` through preparation, streaming, live access checks, citation validation and atomic publication. No transaction stays open waiting for tokens.
+5. Follow `chat_service.py` through preparation, streaming, live access checks, citation validation and atomic publication. No transaction stays open waiting for tokens. Compare the draft prompt with the
+evidence-only structured auditor, and separate reference integrity from claim support.
 6. Compare local NDJSON and hosted SSE in `llm_provider.py`. Examine credentials, model artifact identity, actual usage, response limits and provider cancellation.
 7. Read `0005_rag_chat.py`: foreign keys and deletion triggers enforce retention even outside HTTP handlers.
 8. Run `scripts/evaluate_rag.py` and inspect the actual answers against their excerpts. Valid reference IDs and claim support are different checks. Prompt injection defenses reduce risk; the absence of tools prevents external actions but cannot guarantee model obedience.

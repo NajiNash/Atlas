@@ -25,7 +25,8 @@ PAGES = [
     "Safe HTTP methods do not request a change to server state. GET and HEAD are safe. "
     "Idempotent methods have the same intended effect when repeated as when performed "
     "once. PUT and DELETE are idempotent but are not safe. Logging can occur for safe "
-    "requests because safety concerns the requested semantics.",
+    "requests because safety concerns the requested semantics. All safe HTTP methods "
+    "are also idempotent, even though idempotent methods need not be safe.",
     "Content negotiation chooses among representations of a resource. The Accept header "
     "expresses preferred media types. Accept-Language expresses language preferences. "
     "A server may use these preferences to select a representation. The Vary response "
@@ -128,6 +129,10 @@ def main() -> None:
                 }
 
             report["model"] = request("GET", base + "/chat/config")
+            assert report["model"]["provider"] == "ollama" and report["model"]["available"], (
+                "Real-model acceptance requires the normal local Ollama stack; "
+                "fixture and hosted inference are refused."
+            )
             conversations = []
             for name, question, pages, concept_groups in CASES:
                 conversation = request("POST", base + "/conversations", json={})["id"]
@@ -148,7 +153,7 @@ def main() -> None:
                 # Catch this specific factual overstatement separately from reference integrity.
                 if name in {"methods", "overview"} and re.search(
                     r"safe[^.!?]{0,100}(?:do not|don.t|never) (?:alter|modify|change) "
-                    r"(?:the )?server state",
+                    r"(?:(?:the )?server state|it\b)",
                     lower,
                 ):
                     supported = False

@@ -192,3 +192,35 @@ Three new browser regressions first reproduced the reported defects: a 1:1 closi
 - Backend pytest in the unchanged Python 3.13 container: **8 passed**. Real PostgreSQL readiness, the database smoke check, and `/health` also passed. The existing Starlette test-adapter deprecation warning remains non-blocking.
 
 The closing CTA's dark focus ring contrasts **14.11:1** against its chartreuse surround. These targeted regression checks do not constitute a complete accessibility certification or verification on every browser engine.
+
+
+## M05 review evidence — 2026-11-08
+
+M05 remains **incomplete** because the required real-model overview faithfulness
+case fails. See [the exact acceptance evidence](m05-rag-chat.md#acceptance-status--incomplete).
+Passing deterministic CI must not be treated as real-model acceptance.
+
+- Current-source Ruff and PostgreSQL/Redis pytest: **122 passed**. This includes
+  private ownership, cross-user rejection, selected-source scope, invalid citations,
+  schema validation, token limits, outage, timeout, duplicate requests, cancellation,
+  source/workspace cascades, and uncited-context deletion redaction.
+- Frontend component/SSE tests: **27 passed**; ESLint, strict TypeScript and the
+  production build passed.
+- Full Playwright suite: **24 passed**, serially with all integration flags enabled.
+  These browser contracts use the labeled provider double with actual PDF extraction,
+  PostgreSQL, Redis/RQ and BGE indexing. Stop is checked against a durable `cancelled`
+  turn. Desktop/mobile layouts and citation focus restoration were inspected.
+- Real M04 PDF indexing, paraphrased page retrieval, service restart and deletion:
+  **passed**. The unchanged BGE evaluation retained Recall@5 **1.0**, MRR **1.0**,
+  and Top-1 **1.0** on 11 labeled queries over 12 synthetic passages.
+- Logical backup restore and migration round trips were verified in an isolated
+  PostgreSQL instance. All original rows across nine M04 tables matched exactly
+  after the working upgrade and integration tests. Docker volumes were retained.
+- Final real local generation attempt: cache, method comparison and negotiation
+  passed their gates; the overview gate failed. The harness stopped and returned
+  nonzero. The final complete real-model workflow is **not accepted**.
+
+The retained synthetic logs are under ignored `.tmp/`; no model weights, database
+backup, private documents, credentials or runtime artifacts are committed. The
+manual real-model workflow file is provided, but execution in GitHub is not claimed.
+The pre-existing Starlette TestClient adapter deprecation warning remains non-blocking.

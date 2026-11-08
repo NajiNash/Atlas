@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass
 from time import monotonic
@@ -25,8 +26,10 @@ from atlas_api.rag_context import (
     OVERVIEW,
     build_prompt,
     contextual_query,
+    edit_schema,
     overview_passages,
     passage,
+    read_edit,
     review_prompt,
     select_context,
     validate_answer,
@@ -40,6 +43,7 @@ SAFE_ERRORS = {
     "context_limit": "This inquiry exceeds the context budget. Narrow the question or sources.",
     "output_limit": "The answer exceeded its output budget. Try a narrower question.",
     "response_limit": "The model returned too much text. Try a narrower question.",
+    "invalid_review": "Atlas could not check the answer against its evidence. Try rephrasing.",
     "invalid_citations": "Atlas could not validate the references. Try rephrasing the question.",
     "stream_interrupted": "The answer was interrupted. Retry when the model is available.",
     "evidence_removed": "The source evidence or your access changed. Refresh the conversation.",
@@ -129,7 +133,9 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
     overview = bool(OVERVIEW.search(body.question))
     try:
         vector = request.app.state.embedding_provider.encode_query(query)
-    except (InferenceUnavailable, QueryTooLong) as exc:
+    except QueryTooLong as exc:
+        raise GenerationError("context_limit") from exc
+    except InferenceUnavailable as exc:
         raise GenerationError("retrieval_unavailable") from exc
     with Session(request.app.state.engine) as db:
         owned(db, request, workspace_id, body.conversation_id)
@@ -167,7 +173,7 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
                     passage(source, chunk, parent.similarity - 0.02) for source, chunk in rows
                 ]
     evidence = select_context(
-        candidates, query, max_bytes=min(4400, settings.llm_context_tokens // 2)
+        candidates, "" if overview else query, max_bytes=min(4400, settings.llm_context_tokens // 2)
     )
     if not evidence:
         return Prepared([], [], overview, total - complete, "insufficient_evidence")
@@ -269,7 +275,9 @@ def publish(
         return references
 
 
-async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID):
+async def events(
+    request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
+) -> AsyncIterator[str]:
     sequence = 0
     completed = False
 
@@ -304,10 +312,11 @@ async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id:
                     incomplete_sources=prepared.incomplete,
                 )
                 last_check = monotonic()
+                visible_chars = 0
                 async with aclosing(
                     request.app.state.llm.stream(prepared.messages, result)
                 ) as upstream:
-                    async for delta in upstream:
+                    async for _delta in upstream:
                         if await request.is_disconnected():
                             return
                         if monotonic() - last_check >= 1:
@@ -320,7 +329,11 @@ async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id:
                                 list({item.source_id for item in prepared.evidence}),
                             )
                             last_check = monotonic()
-                        yield event("delta", text=delta)
+                        candidate = result.text.lstrip()
+                        marker = "INSUFFICIENT_EVIDENCE"
+                        if not (marker.startswith(candidate) or candidate.startswith(marker)):
+                            yield event("delta", text=result.text[visible_chars:])
+                            visible_chars = len(result.text)
                 labels = validate_answer(result.text, len(prepared.evidence))
                 if not result.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
                     await anyio.to_thread.run_sync(
@@ -342,7 +355,9 @@ async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id:
                     draft_usage = result.usage
                     reviewed = Generation()
                     async with aclosing(
-                        request.app.state.llm.stream(messages, reviewed)
+                        request.app.state.llm.stream(
+                            messages, reviewed, schema=edit_schema(len(prepared.evidence))
+                        )
                     ) as upstream:
                         async for _ in upstream:
                             if await request.is_disconnected():
@@ -357,7 +372,10 @@ async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id:
                                     list({item.source_id for item in prepared.evidence}),
                                 )
                                 last_check = monotonic()
+                    edit = read_edit(reviewed.text)
+                    reviewed.text = edit.render(len(prepared.evidence))
                     reviewed.usage = {
+                        "review_flagged_claims": len(edit.audit_findings),
                         **{f"draft_{key}": value for key, value in draft_usage.items()},
                         **{f"review_{key}": value for key, value in reviewed.usage.items()},
                     }
@@ -366,6 +384,8 @@ async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id:
                 if result.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
                     prepared.abstention = "insufficient_evidence"
                     result.text = ABSTENTIONS["insufficient_evidence"]
+                    if not visible_chars:
+                        yield event("delta", text=result.text)
             if await request.is_disconnected():
                 return
             references = await anyio.to_thread.run_sync(
@@ -383,7 +403,11 @@ async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id:
             yield event(
                 "citations", citations=[item.model_dump(mode="json") for item in references]
             )
-            yield event("done", text=result.text, outcome=prepared.abstention or "grounded")
+            yield event(
+                "done",
+                text=result.text,
+                outcome=prepared.abstention or ("overview" if prepared.overview else "grounded"),
+            )
     except TimeoutError:
         await anyio.to_thread.run_sync(fail, request, turn_id, "timeout", "failed")
         yield event("error", code="timeout", message=SAFE_ERRORS["timeout"])

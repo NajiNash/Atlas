@@ -43,6 +43,12 @@ class ChatTurn(Base):
             postgresql_where=text("status = 'generating'"),
         ),
         Index("ix_chat_turns_history", "conversation_id", "created_at", "id"),
+        Index(
+            "ix_chat_retrieval_metadata",
+            "retrieval_metadata",
+            postgresql_using="gin",
+            postgresql_ops={"retrieval_metadata": "jsonb_path_ops"},
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     conversation_id: Mapped[UUID] = mapped_column(

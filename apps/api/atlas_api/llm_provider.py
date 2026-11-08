@@ -117,6 +117,8 @@ class HTTPProvider:
             "stream": True,
         }
         if local:
+            if settings.llm_model == "qwen3:4b":
+                payload["think"] = True
             payload.update(
                 keep_alive="30m",
                 options={

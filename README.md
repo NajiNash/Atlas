@@ -4,13 +4,13 @@
 
 Atlas is an AI knowledge and research platform, being built one milestone at a time. Milestone 01 established the visual identity and technical foundation. Milestone 02 adds email/password accounts, server-side sessions, and persistent personal workspaces while preserving the public site, motion, and accessible workspace shell.
 
-Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. AI-generated answers and research agents remain planned. The public workflow is a conceptual preview.
+Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. Milestone 05 adds private research conversations, streamed answers grounded in selected excerpts, and inspectable source references. Optional local Ollama inference uses the pinned Qwen3 4B instruction model. Research agents remain planned. The public workflow is a conceptual preview.
 
 ## Run on Windows 11
 
 Install Git, VS Code, and Docker Desktop with the WSL2 backend; switch Docker to Linux containers and ensure it is running. In PowerShell, from the repository root:
 
-If upgrading an existing M03 database, complete the [backup and restore verification](docs/m04-semantic-search.md#upgrade-an-existing-m03-database) before the first M04 startup.
+For an existing M04 database, see [M05 migration safety and setup](docs/m05-rag-chat.md#database-preservation) before upgrading. If upgrading an existing M03 database, complete the [backup and restore verification](docs/m04-semantic-search.md#upgrade-an-existing-m03-database) before the first M04 startup.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -35,6 +35,15 @@ docker compose down
 ```
 
 The database, Redis, source storage, and model cache volumes persist after `down`. Never remove them to resolve startup or migration failures. Ports 3000, 8000, and 5432 must be available. See [M04 operations and validation](docs/m04-semantic-search.md) for startup, search, and recovery commands.
+
+## Optional M05 research assistant
+
+```powershell
+docker compose --profile llm up --build -d --wait
+docker compose exec -T ollama ollama pull qwen3:4b-instruct
+```
+
+The model download is about 2.5 GB; allow roughly 4.1 GiB of inference RAM plus the existing stack. It uses four CPU threads and a persistent cache, with no exposed inference port. [M05 operations, architecture and evaluation](docs/m05-rag-chat.md) explains source selection, citations, private history, safe failures and hosted configuration. Stopping Ollama leaves M01–M04 available.
 
 ## Native development with hot reload
 

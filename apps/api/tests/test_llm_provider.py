@@ -14,18 +14,22 @@ from atlas_api.llm_provider import (
 )
 
 
-def test_local_model_identity_stream_controls_and_usage():
+@pytest.mark.parametrize("model,thinking", [("qwen3:4b-instruct", False), ("qwen3:4b", True)])
+def test_local_model_identity_stream_controls_and_usage(model, thinking):
     async def run():
         seen = []
 
         def respond(request):
             if request.url.path == "/api/tags":
                 return httpx.Response(
-                    200, json={"models": [{"name": "qwen3:4b-instruct", "digest": QWEN_DIGEST}]}
+                    200, json={"models": [{"name": model, "digest": QWEN_DIGEST}]}
                 )
             seen.append(json.loads(request.content))
             body = [
-                {"thinking": "Private reasoning must never be emitted.", "done": False},
+                {
+                    "message": {"thinking": "Private reasoning must never be emitted."},
+                    "done": False,
+                },
                 {"message": {"content": "Hello "}, "done": False},
                 {"message": {"content": "[S1]"}, "done": False},
                 {"done": True, "done_reason": "stop", "eval_count": 2},
@@ -33,7 +37,9 @@ def test_local_model_identity_stream_controls_and_usage():
             return httpx.Response(200, text="\n".join(map(json.dumps, body)))
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            provider = HTTPProvider(Settings(_env_file=None), client)
+            provider = HTTPProvider(
+                Settings(_env_file=None, llm_model=model, llm_digest=QWEN_DIGEST), client
+            )
             await provider.check()
             result = Generation()
             pieces = [
@@ -44,7 +50,8 @@ def test_local_model_identity_stream_controls_and_usage():
             ]
         assert pieces == ["Hello ", "[S1]"] and result.text == "Hello [S1]"
         assert result.usage == {"eval_count": 2}
-        assert "tools" not in seen[0] and "think" not in seen[0]
+        assert "tools" not in seen[0]
+        assert seen[0].get("think", False) is thinking
         assert seen[0]["messages"][-1]["content"] == "Question"
         assert seen[0]["options"]["num_ctx"] == 8192
 
@@ -118,5 +125,20 @@ def test_hosted_stream_is_explicit_and_never_sends_credentials_in_payload():
         assert b"test-only-key" not in seen[0].content
         assert "test-only-key" not in str(provider.identity())
         assert result.usage == {"total_tokens": 21}
+
+    asyncio.run(run())
+
+
+def test_unexpected_model_artifact_is_rejected():
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(
+                    200, json={"models": [{"name": "qwen3:4b-instruct", "digest": "unexpected"}]}
+                )
+            )
+        ) as client:
+            with pytest.raises(GenerationError, match="model_not_ready"):
+                await HTTPProvider(Settings(_env_file=None), client).check()
 
     asyncio.run(run())

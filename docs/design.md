@@ -52,3 +52,9 @@ forms, and members see the source list and plaintext excerpts. An indexed list
 pairs type, title and metadata with a text status label. Excerpts preserve page
 references and focus their heading on open. Deletion uses a native dialog. The
 form grid stacks on narrow screens and long titles, URLs, and excerpts wrap.
+
+## M05 research desk
+
+The workspace adds an editorial research desk above the existing semantic search. Private inquiries form a narrow navigation column; source choices, questions, provisional output and inspectable references occupy the reading column. Charcoal surfaces, chartreuse accents, existing type and native scrolling preserve Atlas's visual language. Mobile navigation scrolls horizontally; the content remains a single reading column.
+
+Provider identity and hosted-data disclosure are visible. Output stays plain text, with buttons only for server-backed citations. Progress and errors have accessible live regions, the composer has a persistent label, Stop generation remains visible during inference, and citation inspection restores focus through the existing source viewer. No new animation is needed.

@@ -24,6 +24,7 @@ from atlas_api.source_models import Source
 class ScriptedProvider:
     def __init__(self):
         self.answer = "Cache validators avoid downloading unchanged representations [S1]."
+        self.review_answer = None
         self.error = None
         self.after_delta = None
         self.messages = []
@@ -42,7 +43,10 @@ class ScriptedProvider:
 
     async def stream(self, messages, result):
         self.messages.append(messages)
-        for part in (self.answer[:20], self.answer[20:]):
+        answer = self.answer
+        if "DRAFT" in json.loads(messages[-1]["content"]) and self.review_answer is not None:
+            answer = self.review_answer
+        for part in (answer[:20], answer[20:]):
             result.text += part
             yield part
             if self.after_delta:
@@ -294,3 +298,44 @@ def test_workspace_deletion_cascades_answers_and_citations(chat):
         assert not db.scalars(select(ChatTurn)).all()
         assert not db.scalars(select(ChatCitation)).all()
         assert not db.scalars(select(SourceChunk)).all()
+
+
+def test_deleting_uncited_context_also_redacts_the_answer(chat):
+    client, engine, _, workspace, source, conversation = chat
+    other = ready_source(
+        engine,
+        workspace,
+        ["Coastal researchers study wetland vegetation and the movement of high water."],
+    )
+    indexing.reconcile(engine, client.app.state.source_queue)
+    indexing.process(engine, client.app.state.embedding_provider, other, 1)
+    assert events(send(chat))[-1]["type"] == "done"
+    path = f"/workspaces/{workspace}/conversations/{conversation}"
+    turn = client.get(path).json()["turns"][0]
+    assert len(turn["citations"]) == 1
+    cited = UUID(turn["citations"][0]["source_id"])
+    uncited = other if cited == source else source
+    with Session(engine) as db:
+        assert len(db.scalar(select(ChatTurn.retrieval_metadata))["context_chunks"]) == 2
+    response = client.request(
+        "DELETE", f"/workspaces/{workspace}/sources/{uncited}", headers=HEADERS, json={}
+    )
+    assert response.status_code == 204
+    turn = client.get(path).json()["turns"][0]
+    assert turn["answer"] is None and turn["outcome"] == "evidence_removed"
+    assert turn["citations"] == []
+
+
+def test_evidence_edit_is_canonical_and_revalidated_before_publication(chat):
+    client, _, provider, workspace, _, conversation = chat
+    provider.review_answer = "A matching ETag enables a 304 response and cache reuse [S1]."
+    stream = events(send(chat))
+    assert stream[-1]["type"] == "done" and stream[-1]["text"] == provider.review_answer
+    assert len(provider.messages) == 2
+    history = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()
+    assert history["turns"][0]["answer"] == provider.review_answer
+    provider.review_answer = "An editor must not invent this reference [S999]."
+    stream = events(send(chat))
+    assert stream[-1]["type"] == "error" and stream[-1]["code"] == "invalid_citations"
+    history = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()
+    assert history["turns"][-1]["answer"] is None

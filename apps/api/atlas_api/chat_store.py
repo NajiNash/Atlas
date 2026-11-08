@@ -73,6 +73,8 @@ def turn_view(db: Session, turn: ChatTurn, conversation: Conversation) -> TurnVi
         status, answer, outcome = "failed", None, "stream_interrupted"
     if status == "complete" and len(references) != turn.citation_count:
         status, answer, outcome, references = "evidence_removed", None, "evidence_removed", []
+    if status != "complete":
+        answer, references = None, []
     return TurnView(
         id=turn.id,
         request_id=turn.request_id,

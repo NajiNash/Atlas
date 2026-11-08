@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ATLAS_TEST_MODEL_CACHE: ${{ github.workspace }}/.tmp/ci-model-cache
-      COMPOSE_FILE: docker-compose.yml:infra/compose.ingestion-test.yml:infra/compose.ci.yml
+      COMPOSE_FILE: docker-compose.yml:infra/compose.ingestion-test.yml:infra/compose.ci.yml:infra/compose.chat-test.yml
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,6 +44,7 @@ jobs:
           ATLAS_INTEGRATION: "1"
           ATLAS_INGESTION_E2E: "1"
           ATLAS_SEMANTIC_E2E: "1"
+          ATLAS_CHAT_E2E: "1"
       - run: node --experimental-strip-types apps/web/e2e/check-search-restart.mjs
       - run: docker compose logs --tail 100 api db worker recovery redis embedding indexer
         if: failure()

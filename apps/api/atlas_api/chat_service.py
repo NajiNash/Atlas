@@ -27,6 +27,7 @@ from atlas_api.rag_context import (
     contextual_query,
     overview_passages,
     passage,
+    review_prompt,
     select_context,
     validate_answer,
 )
@@ -177,7 +178,7 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
                 evidence,
                 history,
                 overview,
-                settings.llm_context_tokens,
+                settings.llm_context_tokens - 1024,
                 settings.llm_output_tokens,
             )
             break
@@ -321,6 +322,47 @@ async def events(request: Request, workspace_id: UUID, body: ChatInput, turn_id:
                             last_check = monotonic()
                         yield event("delta", text=delta)
                 labels = validate_answer(result.text, len(prepared.evidence))
+                if not result.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
+                    await anyio.to_thread.run_sync(
+                        check_live,
+                        request,
+                        workspace_id,
+                        body,
+                        turn_id,
+                        list({item.source_id for item in prepared.evidence}),
+                    )
+                    yield event("status", message="Checking the answer against evidence")
+                    settings = request.app.state.settings
+                    messages = review_prompt(
+                        prepared.messages,
+                        result.text,
+                        settings.llm_context_tokens,
+                        settings.llm_output_tokens,
+                    )
+                    draft_usage = result.usage
+                    reviewed = Generation()
+                    async with aclosing(
+                        request.app.state.llm.stream(messages, reviewed)
+                    ) as upstream:
+                        async for _ in upstream:
+                            if await request.is_disconnected():
+                                return
+                            if monotonic() - last_check >= 1:
+                                await anyio.to_thread.run_sync(
+                                    check_live,
+                                    request,
+                                    workspace_id,
+                                    body,
+                                    turn_id,
+                                    list({item.source_id for item in prepared.evidence}),
+                                )
+                                last_check = monotonic()
+                    reviewed.usage = {
+                        **{f"draft_{key}": value for key, value in draft_usage.items()},
+                        **{f"review_{key}": value for key, value in reviewed.usage.items()},
+                    }
+                    result = reviewed
+                    labels = validate_answer(result.text, len(prepared.evidence))
                 if result.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
                     prepared.abstention = "insufficient_evidence"
                     result.text = ABSTENTIONS["insufficient_evidence"]

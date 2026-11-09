@@ -286,3 +286,10 @@ Starlette TestClient adapter deprecation warning remains non-blocking.
   PostgreSQL, Redis, ingestion and BGE services. Real M04 PDF indexing, page
   retrieval, service restart and deletion also passed with Ollama stopped.
   No frontend source changes were needed.
+
+- Initial push CI exposed a collection error in the new evaluation test: the
+  `pytest` console entrypoint could not import the repository’s `scripts`
+  namespace, while local `PYTHONPATH=/app` had masked the missing test path.
+  Reproduced with `PYTHONPATH` unset, then declared the project root explicitly in
+  pytest configuration. No runtime code, assertion, timeout or dependency changed
+  in this correction.

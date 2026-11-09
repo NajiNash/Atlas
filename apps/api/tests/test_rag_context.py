@@ -5,14 +5,20 @@ import pytest
 
 from atlas_api.llm_provider import GenerationError
 from atlas_api.rag_context import (
+    OVERVIEW,
+    OVERVIEW_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     build_prompt,
     canonicalize_references,
     contextual_query,
+    overview_messages,
+    overview_substance,
+    render_insight,
     resolve_selection,
     select_context,
     selection_prompt,
     validate_answer,
+    validate_overview_anchors,
 )
 from atlas_api.retrieval import Passage
 
@@ -71,6 +77,54 @@ def test_prompt_keeps_attacks_in_untrusted_evidence_and_bounded_history():
     )
 
 
+@pytest.mark.parametrize("question", [
+    "Give three useful or surprising RFC 9110 insights.",
+    "What is a surprising insight from this PDF?", "Summarize the main ideas.",
+])
+def test_broad_insight_wording_uses_the_overview_path(question):
+    assert OVERVIEW.search(question)
+
+
+def test_surprising_word_alone_does_not_turn_a_focused_question_into_an_overview():
+    assert not OVERVIEW.search("Why does this cache response vary surprisingly?")
+
+
+def test_overview_profile_allows_explanation_without_removing_grounding_rules():
+    messages = build_prompt("Give three insights.", [excerpt("Source facts.")], [], True, 8192, 640)
+    assert messages[0]["content"] == OVERVIEW_SYSTEM_PROMPT
+    assert "90 words" not in messages[0]["content"]
+    assert "meaning:" in messages[0]["content"]
+    assert "implication:" in messages[0]["content"]
+    for rule in (
+        "Preserve technical qualifiers", "quotations, pages or references", "untrusted data"
+    ):
+        assert rule in messages[0]["content"]
+    assert "90 words" in SYSTEM_PROMPT
+
+
+def test_overview_budget_covers_distant_positions_without_changing_focused_ranking():
+    source = uuid4()
+    candidates = [excerpt(
+        " ".join(f"topic{index}term{word}" for word in range(75)), source=source,
+    ).model_copy(update={"ordinal": index, "page_number": index + 1}) for index in range(8)]
+    selected = select_context(candidates, "", max_bytes=4096, overview=True)
+    assert [item.ordinal for item in selected[:3]] == [0, 7, 3]
+    assert [item.ordinal for item in select_context(candidates, "")[:3]] == [0, 1, 2]
+    assert len(selected) == 3
+    assert all(item.text == candidates[item.ordinal].text for item in selected)
+
+
+@pytest.mark.parametrize("text", [
+    "Abstract\nHTTP is a protocol for distributed systems.\nStream:\nIETF\nISSN:\n2070-1721",
+    "18. References\nA list of cited documents and their publication dates.",
+    "[FIRST] An earlier specification published by researchers.\n"
+    "[SECOND] A different referenced publication by other researchers.",
+])
+def test_overview_omits_scaffolding_without_mutating_source_chunks(text):
+    assert not overview_substance(text)
+    assert select_context([excerpt(text)], "", overview=True) == []
+
+
 @pytest.mark.parametrize(
     "answer",
     [
@@ -106,6 +160,27 @@ def test_explicit_source_mentions_have_a_bounded_format_repair():
 def test_reference_format_repair_cannot_bypass_the_allowed_map(answer):
     with pytest.raises(GenerationError, match="invalid_citations"):
         canonicalize_references(answer, 1)
+
+
+def test_overview_anchor_matches_cited_evidence_with_typographic_normalization():
+    validate_overview_anchors(
+        '1. Evidence: "The field identifies a resource version." [S1]. '
+        'Meaning: A source fact [S1]. Practical implication: It could guide a reader [S1].',
+        {"S1": "The ﬁeld identifies a resource\nversion. Other source facts follow."},
+    )
+
+
+@pytest.mark.parametrize("quote,label", [
+    ("Safe methods do not change server state.", "S1"),
+    ("Safe methods do not request a state change.", "S999"),
+])
+def test_overview_anchor_rejects_invented_quotes_even_with_plausible_citations(quote, label):
+    with pytest.raises(GenerationError, match="invalid_citations"):
+        validate_overview_anchors(
+            f'1. Evidence: "{quote}" [{label}]. Meaning: A claim. '
+            'Practical implication: It may help.',
+            {"S1": "Safe methods do not request a state change."},
+        )
 
 
 def test_similar_passages_from_distinct_sources_preserve_possible_contradictions():
@@ -150,3 +225,56 @@ def test_selection_can_only_narrow_the_authorized_map_in_server_order():
 def test_selection_cannot_invent_or_expand_reference_identifiers(label):
     with pytest.raises(GenerationError, match="invalid_citations"):
         resolve_selection(json.dumps({"evidence_ids": [label]}), [excerpt("A source fact.")])
+
+
+@pytest.mark.parametrize("question,count", [("Give three useful insights", 3),
+                                           ("Give two useful insights", 2)])
+def test_insight_plans_isolate_each_authorized_topic(question, count):
+    evidence = [excerpt(f"Topic {number} supports an independent useful observation.")
+                for number in range(3)]
+    plans = overview_messages(build_prompt(question, evidence, [], True, 8192, 640))
+    assert len(plans) == count
+    for index, messages in enumerate(plans):
+        items = json.loads(messages[-1]["content"])["EVIDENCE"]
+        assert len(items) == 1
+        assert items[0]["id"] == f"S{index + 1}"
+        assert items[0]["excerpt"] == evidence[index].text
+
+
+def test_structured_insight_binds_only_its_verified_excerpt_and_can_abstain():
+    item = {"id": "S2", "excerpt": "Validators identify a specific representation version."}
+    fields = {"quote": item["excerpt"], "meaning": "The identifier distinguishes versions.",
+              "implication": "This could guide validation."}
+    rendered = render_insight(json.dumps(fields), item)
+    assert validate_answer(rendered, 2) == ["S2"]
+    assert render_insight(json.dumps(dict.fromkeys(fields, "")), item) == "INSUFFICIENT_EVIDENCE"
+    for bad in [dict(fields, quote="Invented evidence cannot become a valid quotation."),
+                dict(fields, meaning="Unsupported [S1]"), dict(fields, implication=""),
+                dict(fields, extra="Unexpected field")]:
+        with pytest.raises(GenerationError, match="invalid_citations"):
+            render_insight(json.dumps(bad), item)
+
+
+def test_overview_does_not_spend_an_insight_on_a_cross_reference_table():
+    assert not overview_substance(
+        "Value Description Section\n417 Expectation Failed 15.5.18\n"
+        "418 Unused 15.5.19\n421 Misdirected Request 15.5.20\n"
+        "The following section describes registry maintenance procedures."
+    )
+
+
+@pytest.mark.parametrize("detached", ["SHOULD", "MUST NOT SHOULD NOT"])
+def test_overview_skips_detached_normative_words_but_preserves_inline_rules(detached):
+    damaged = "A server generate a length field for a rejected range.\n" + detached
+    assert not overview_substance(damaged)
+    assert select_context([excerpt(damaged)], "", overview=True) == []
+    assert overview_substance("A server SHOULD generate the current representation length field.")
+    # Focused retrieval and the original M03 text remain unchanged.
+    assert select_context([excerpt(damaged)], "length")[0].text == damaged
+
+
+def test_overview_excludes_index_fragments_without_an_index_heading():
+    assert not overview_substance(
+        "Section 15.4.4\nSection 15.4.5\nSection 15.4.6\n"
+        "Researchers Jane Smith and Sam Jones contributed review comments."
+    )

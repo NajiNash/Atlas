@@ -29,6 +29,7 @@ class ScriptedProvider:
         self.after_delta = None
         self.after_selection = None
         self.messages = []
+        self.output_budgets = []
 
     def identity(self):
         return {
@@ -42,11 +43,19 @@ class ScriptedProvider:
         if self.error == "offline":
             raise GenerationError()
 
-    async def stream(self, messages, result, *, schema=None):
+    async def stream(self, messages, result, *, schema=None, output_tokens=None):
         self.messages.append(messages)
+        self.output_budgets.append(output_tokens)
         answer = self.answer
-        if schema is not None:
-            payload = json.loads(messages[-1]["content"])
+        payload = json.loads(messages[-1]["content"])
+        if payload.get("coverage") == "sampled excerpts":
+            quote = " ".join(payload["EVIDENCE"][0]["excerpt"].split()[:12])
+            answer = json.dumps({
+                "quote": quote,
+                "meaning": "This is a source fact.",
+                "implication": "This could help a reader inspect the cited passage.",
+            })
+        elif schema is not None:
             answer = json.dumps(
                 {
                     "evidence_ids": self.selection_ids
@@ -427,7 +436,8 @@ def test_overview_samples_source_order_without_ranking_generic_question_words(ch
         )
     )
     assert stream[-1]["type"] == "done" and stream[-1]["outcome"] == "overview"
-    evidence = json.loads(provider.messages[0][-1]["content"])["EVIDENCE"]
+    evidence = [item for messages in provider.messages
+                for item in json.loads(messages[-1]["content"])["EVIDENCE"]]
     assert [item["page"] for item in evidence] == [1, 2]
 
 
@@ -443,3 +453,95 @@ def test_embedding_query_limit_is_distinct_from_inference_outage(chat):
     stream = events(send(chat))
     assert stream[-1]["type"] == "error" and stream[-1]["code"] == "context_limit"
     assert not provider.messages
+
+
+def test_three_insight_request_retains_three_distant_substantive_passages(chat):
+    client, engine, provider, workspace, _, _ = chat
+    source = ready_source(engine, workspace, [
+        " ".join(f"topic{index}term{word}" for word in range(75)) for index in range(8)
+    ])
+    indexing.reconcile(engine, client.app.state.source_queue)
+    indexing.process(engine, client.app.state.embedding_provider, source, 1)
+    provider.answer = "Earlier conversational wording. " * 12 + "[S1]"
+    for index in range(3):
+        assert events(send(
+            chat, source_ids=[str(source)], question=f"Earlier research question {index}?"
+        ))[-1]["type"] == "done"
+    provider.messages.clear()
+    stream = events(send(chat, source_ids=[str(source)], question=(
+        "Give three useful or surprising insights, explaining meaning and practical importance."
+    )))
+    assert stream[-1]["type"] == "done" and stream[-1]["outcome"] == "overview"
+    assert len(provider.messages) == 3
+    evidence = [item for messages in provider.messages
+                for item in json.loads(messages[-1]["content"])["EVIDENCE"]]
+    assert [item["page"] for item in evidence[:3]] == [1, 8, 4]
+    assert sum(provider.output_budgets[-3:]) <= client.app.state.settings.llm_output_tokens
+
+
+def test_failed_second_insight_cannot_publish_a_partial_overview(chat):
+    client, engine, provider, workspace, source, conversation = chat
+    other = ready_source(
+        engine, workspace, ["Other researchers document seasonal wetland changes."]
+    )
+    indexing.reconcile(engine, client.app.state.source_queue)
+    indexing.process(engine, client.app.state.embedding_provider, other, 1)
+    original = provider.stream
+    calls = 0
+
+    async def interrupted(messages, result, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise GenerationError("stream_interrupted")
+        async for delta in original(messages, result, **kwargs):
+            yield delta
+
+    provider.stream = interrupted
+    stream = events(send(
+        chat, source_ids=[str(source), str(other)], question="Give three insights."
+    ))
+    assert any(item["type"] == "delta" for item in stream)
+    assert stream[-1]["type"] == "error" and stream[-1]["code"] == "stream_interrupted"
+    turn = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()["turns"][0]
+    assert turn["status"] == "failed" and turn["answer"] is None and turn["citations"] == []
+
+
+@pytest.mark.parametrize("quote", ["A plausible but fabricated statement about caching.",
+                                   "Unverified statement [S999]"])
+def test_unverified_insight_is_neither_streamed_nor_published(chat, quote):
+    client, _, provider, workspace, source, conversation = chat
+
+    async def fabricated(messages, result, **kwargs):
+        result.text = json.dumps({"quote": quote, "meaning": "A fabricated explanation.",
+                                  "implication": "This could mislead the reader."})
+        yield result.text
+
+    provider.stream = fabricated
+    stream = events(send(chat, question="Give one useful insight."))
+    assert not any(item["type"] == "delta" for item in stream)
+    assert stream[-1]["type"] == "error" and stream[-1]["code"] == "invalid_citations"
+    turn = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()["turns"][0]
+    assert turn["status"] == "failed" and turn["answer"] is None and turn["citations"] == []
+
+
+def test_large_document_overview_samples_sixteen_positions_within_evidence_budget(chat):
+    client, engine, provider, workspace, _, _ = chat
+    document = ready_source(engine, workspace, [
+        " ".join(f"topic{index}term{word}" for word in range(45)) for index in range(32)
+    ])
+    indexing.reconcile(engine, client.app.state.source_queue)
+    generation = 1
+    while generation is not None:
+        generation = indexing.process(
+            engine, client.app.state.embedding_provider, document, generation
+        )
+    stream = events(send(chat, source_ids=[str(document)], question="Give three useful insights."))
+    assert stream[-1]["type"] == "done" and stream[-1]["outcome"] == "overview"
+    items = [json.loads(messages[-1]["content"])["EVIDENCE"][0]
+             for messages in provider.messages]
+    assert [item["page"] for item in items] == [1, 31, 15]
+    assert len(items) == 3 and sum(provider.output_budgets) <= 640
+    assert "".join(item["text"] for item in stream if item["type"] == "delta") == (
+        stream[-1]["text"]
+    )

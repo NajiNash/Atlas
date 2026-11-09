@@ -7,7 +7,7 @@ their creator.
 
 ## Acceptance evidence
 
-The final `atlas-grounded-v5` pipeline passed two complete local real-model
+The original `atlas-grounded-v5` pipeline passed two complete local real-model
 workflows on 2026-11-08: a cold model load and a second run without unloading
 Ollama. Both used the pinned Qwen3.5 artifact and the actual M04 BGE model,
 PostgreSQL, Redis/RQ, PDF extraction and indexing. No hosted provider was used.
@@ -54,6 +54,83 @@ backend now canonicalizes that narrow reference spelling only when the label
 exists in the current authorized map. Unknown IDs, missing references and short
 uncited paragraphs still fail; no factual text or source attribution is invented.
 
+## Broad-insight correction — 2026-11-09
+
+The original generic prompt limited every answer to three sentences and 90 words.
+The exact “three useful or surprising insights” request also missed overview
+routing, and the existing overview evaluation checked topic words and pages rather
+than explanations. Streaming did not truncate the answer: model responses ended
+normally. Citation repair only brackets explicit known `Source S1` mentions and
+was not responsible for the brevity.
+
+Version 6 samples up to 16 positions per source (128 candidates across at most
+eight sources), so filtering poor evidence still leaves diverse material. It
+recognizes insight requests, preserves the concise focused-question
+prompt, and gives overviews a separate explanatory contract. Selection favors
+spaced substantive samples, excludes metadata/reference tables and PDF passages
+with detached normative words, and includes up to three whole excerpts within 4,400 bytes instead of spending context on a clipped
+fragment. The RFC PDF placed some small-cap SHOULD/MUST words on separate lines;
+those damaged rules caused overstatements during manual review. This overview-only
+filter avoids relying on their uncertain reading order without changing M03
+extraction or M04 retrieval. Prompt budgeting uses the full configured context
+for this path, dropping
+old conversational history before fresh evidence if necessary. Stored history and
+original M03 chunks are unchanged. Sampling still cannot represent every part of
+a large document or workspace.
+
+Real Qwen probes repeated topics when generating all insights together, so each
+selected excerpt now gets one isolated structured generation. Each returns a
+quotation, plain-language meaning, and a qualified practical implication. The
+server owns numbering and the binding to that one authorized excerpt; model-authored
+citation tokens or invented quotations fail closed. Quotation matching normalizes
+Unicode compatibility forms and whitespace only. It does not repair or paraphrase
+a quotation. Empty structured fields allow an insufficient-evidence abstention.
+
+All insight calls share the existing 150-second request deadline, global lease,
+and 640-token aggregate output ceiling (213 per insight when there are three).
+Context remains 8,192 tokens. No timeout, model size, concurrency, or inference
+memory limit was raised. Structured insight deltas are emitted after each insight’s
+quotation is verified; focused answers retain token streaming. If a later insight
+fails, no partial answer is published as complete. The normal live authorization,
+source-deletion, disconnect, citation-map, and final publication checks remain.
+
+The final profile passed the full unmodified 194-page RFC 9110 evaluation with
+actual local Qwen on 2026-11-09. The answer contained 238 words across three
+explained insights: client/server roles (page 19), log re-identification risk
+(page 155), and post-change validators/lost updates (page 65). All three quoted
+anchors matched their live excerpts; history reload and own-workspace cleanup
+passed. Generation took 75.65 seconds in this warm run, under the unchanged
+150-second deadline. This is an observation, not a latency guarantee.
+
+The unchanged eight-case real-Qwen harness and the focused synthetic overview
+evaluation also passed on the final profile, including history/deletion checks.
+The latter completed in 58.61 seconds in the observed warm run.
+
+The focused real-model evaluation requires three separate insights, at least 40
+words each, explicit meaning and practical importance, valid quoted anchors, and
+all three distinct substantive fixture pages. It rejects brief-fact answers and
+known requested-effects overstatements. These finite checks and quotation integrity
+do not establish that every interpretation is entailed; manual claim/evidence
+review remains necessary.
+
+Run with the normal local-model stack:
+
+```powershell
+docker compose exec -T api python scripts/evaluate_overview.py
+# Optional full-document verification using the public RFC Editor PDF.
+New-Item -ItemType Directory -Force .tmp | Out-Null
+Invoke-WebRequest https://www.rfc-editor.org/rfc/rfc9110.pdf -OutFile .tmp/m05-rfc9110.pdf
+docker compose cp .tmp/m05-rfc9110.pdf api:/tmp/m05-rfc9110.pdf
+docker compose exec -T api python scripts/evaluate_overview.py --rfc-pdf /tmp/m05-rfc9110.pdf
+```
+
+The evaluator creates a temporary account and workspace and deletes its own workspace
+on exit. Reports retain public/synthetic answers and excerpts for review. Never
+supply private documents to this reporting script. The optional ingestion wait for
+the 194-page RFC is 300 seconds; this does not change the 150-second generation
+deadline. The manual real-model workflow runs both the original acceptance harness
+and the focused synthetic overview evaluation.
+
 ## Architecture
 
 ```mermaid
@@ -86,12 +163,18 @@ sequenceDiagram
     A->>M: Select relevant IDs from authorized candidates
     M-->>A: Bounded JSON selection
     A->>A: Validate subset and rebuild reference map
+    A->>M: Versioned answer prompt with selected untrusted evidence
+    M-->>A: Incremental text
+    A-->>U: Provisional text deltas
   else Broad overview
-    A->>A: Keep diverse substantive source samples
+    A->>A: Keep diverse complete substantive samples
+    loop Each selected excerpt, at most three
+      A->>M: One structured insight within shared output budget
+      M-->>A: Quotation, meaning and practical implication
+      A->>A: Verify quotation and bind its authorized reference
+      A-->>U: Verified insight delta
+    end
   end
-  A->>M: Versioned prompt with selected untrusted evidence
-  M-->>A: Incremental text
-  A-->>U: Provisional text deltas
   A->>A: Validate answer reference identifiers
   A->>D: Recheck access and evidence, publish answer and references
   A-->>U: Citation map and canonical completion
@@ -138,7 +221,8 @@ Ordinary local requests use only the private Docker network.
 
 `HTTPProvider` implements model identity, bounded streaming, usage counts,
 temperature and output controls, and safe error mapping. The default output
-budget is 640 tokens per call with a 150-second total request deadline. Local
+budget is 640 tokens per focused call, or 640 tokens in total divided among
+overview insights, with a 150-second total request deadline. Local
 answer sampling uses temperature 0.1, seed 17, repetition penalty 1.0 and presence
 penalty 0. Schema-constrained relevance selection uses temperature 0 and repetition
 penalty 1.0. Selection and generation remain under the same total deadline. Atlas conservatively
@@ -148,7 +232,7 @@ generation counts are retained when the provider supplies them.
 
 The measured host has 15.65 GiB RAM and Docker has a 7.58 GiB memory budget.
 The existing services used about 1.2 GiB before inference. Qwen3.5 initially measured
-about 4.4–4.8 GiB during repeated selection and generation, below its 6 GiB cap, while PostgreSQL,
+about 4.4–5.6 GiB during repeated selection and generation, below its 6 GiB cap, while PostgreSQL,
 Redis, API, web, ingestion/recovery/index workers and BGE remained running.
 The cap is a ceiling, not reserved memory; other services still need headroom.
 Docker's global allocation was not increased. Smaller hosts must provision enough
@@ -200,7 +284,7 @@ answers are excluded from history used for generation.
 
 ## Prompt and references
 
-`atlas-grounded-v5` places server instructions in a system message. Evidence,
+`atlas-grounded-v6` places server instructions in a system message. Evidence,
 question and bounded history are JSON data in a user message. Model special
 token delimiters are escaped inside this data. Source content is never assigned
 a trusted system role. Atlas supplies no execution, network, filesystem or
@@ -227,7 +311,7 @@ This replaces a post-generation self-editing design. Real probes showed that an
 editor could copy incorrect draft qualifiers, invent faults, or retain related
 but irrelevant material. Filtering before generation addresses context pollution
 without asking the model to repair its own answer. There is no repair loop.
-Both model calls share the 150-second deadline and global generation lease.
+All model calls share the 150-second deadline and global generation lease.
 The stream's answer identifiers are validated against the narrowed map before
 atomic publication. Usage distinguishes `selection_` and `answer_` counts.
 A 1,024-token reserve covers selection-prompt overhead, with a fresh conservative

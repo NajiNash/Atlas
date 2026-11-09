@@ -235,3 +235,54 @@ private documents, credentials or runtime artifacts are committed. The manual
 real-model GitHub workflow is supplied; execution there is not claimed. Normal
 push/pull-request quality CI uses the explicit provider double. The pre-existing
 Starlette TestClient adapter deprecation warning remains non-blocking.
+
+
+## M05 broad-insight follow-up — 2026-11-09
+
+- Reproduced the exact three-insight request with actual pinned local Qwen. The
+  original profile returned three brief facts under its universal 90-word cap;
+  the request also missed overview routing. Existing topic/page checks did not
+  measure explanation depth. Provider completion was normal; streaming and the
+  bounded reference-format repair did not truncate the response.
+- Audited full RFC 9110 sampling. Metadata, an index fragment, clipped evidence,
+  and PDF-detached normative words were unsuitable for explained insights. The
+  overview-only selector now keeps whole substantive samples and uses more
+  candidate positions. M03 extraction, M04 search, and schema are unchanged.
+- Ruff and the full PostgreSQL/Redis backend suite: **173 passed**. New regressions
+  cover insight routing, distant whole excerpts, history/evidence priority,
+  bounded per-insight generation, structured streaming, fabricated quotation and
+  reference rejection, incomplete multi-insight failure, index fragments, and
+  typical-case qualifiers. The existing Starlette adapter warning remains.
+- Frontend: ESLint, strict TypeScript, **27 component tests**, and production build
+  passed. No frontend source or dependency changes were needed.
+- Unchanged real BGE benchmark: Recall@5 **1.0**, MRR **1.0**, Top-1 **1.0** across
+  11 labeled queries over 12 synthetic passages, plus two irrelevant queries.
+
+- Full public RFC 9110: final real-Qwen profile passed, producing **238 words in
+  three explained insights**, with independent quoted evidence on pages **19,
+  155, and 65**. Generation took **75.65 seconds** in the warm observed run;
+  reference integrity, explanation depth, retained typical-case qualifiers,
+  history reload and own-workspace cleanup passed. The PDF was the unmodified
+  194-page RFC Editor file, SHA-256
+  `60b30efa1048900833d1758440247fe8ac85a3134f2327388dcb24e07d814c89`.
+  Earlier candidates failed depth, coverage or claim/evidence review and were
+  not accepted. “Generally” and “usually” are equivalent qualified paraphrases;
+  an unconditional restatement still fails the focused gate.
+
+- Focused synthetic real-Qwen overview evaluation passed in **58.61 seconds**,
+  with three explained, independently anchored insights covering all substantive
+  fixture pages. Its depth/qualifier/citation negative tests also passed; the final
+  focused pure suite contains **66 passing tests**. Reports contain public or
+  synthetic material only and remain under ignored `.tmp/`.
+
+- The unchanged complete real-Qwen RAG harness passed **8/8 quality cases**, plus
+  simplified follow-up and history reload, both relevance-order probes,
+  source-deletion redaction, and own-workspace cleanup. The final report recorded
+  `contract_passed: true`. Narrow factual prompts and all original expected-page,
+  abstention, contradiction and prompt-injection assertions remain unchanged.
+
+- Full production Playwright suite: **24 passed**, desktop and mobile, with CI’s
+  single-worker configuration, the explicitly labeled provider double, and actual
+  PostgreSQL, Redis, ingestion and BGE services. Real M04 PDF indexing, page
+  retrieval, service restart and deletion also passed with Ollama stopped.
+  No frontend source changes were needed.

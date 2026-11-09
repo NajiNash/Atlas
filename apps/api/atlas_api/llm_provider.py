@@ -53,6 +53,7 @@ class LLMProvider(Protocol):
         result: Generation,
         *,
         schema: dict | None = None,
+        output_tokens: int | None = None,
     ) -> AsyncIterator[str]: ...
 
 
@@ -113,9 +114,13 @@ class HTTPProvider:
         result: Generation,
         *,
         schema: dict | None = None,
+        output_tokens: int | None = None,
     ) -> AsyncIterator[str]:
         settings = self.settings
-        if token_bound(messages) + settings.llm_output_tokens > settings.llm_context_tokens:
+        budget = settings.llm_output_tokens if output_tokens is None else output_tokens
+        if not 1 <= budget <= settings.llm_output_tokens:
+            raise GenerationError("output_limit")
+        if token_bound(messages) + budget > settings.llm_context_tokens:
             raise GenerationError("context_limit")
         local = settings.llm_provider == "ollama"
         headers = (
@@ -136,7 +141,7 @@ class HTTPProvider:
                 options={
                     "temperature": settings.llm_temperature,
                     "num_ctx": settings.llm_context_tokens,
-                    "num_predict": settings.llm_output_tokens,
+                    "num_predict": budget,
                     "num_thread": 4,
                     "seed": 17,
                     "repeat_penalty": 1.1,
@@ -148,7 +153,7 @@ class HTTPProvider:
         else:
             payload.update(
                 temperature=settings.llm_temperature,
-                max_tokens=settings.llm_output_tokens,
+                max_tokens=budget,
                 stream_options={"include_usage": True},
             )
         if schema is not None:

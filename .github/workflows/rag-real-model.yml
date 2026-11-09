@@ -30,15 +30,17 @@ jobs:
       - name: Evaluate real generation and evidence retention
         run: |
           docker compose exec -T api python scripts/evaluate_rag.py
+          docker compose exec -T api python scripts/evaluate_overview.py
       - name: Collect synthetic evaluation report
         if: always()
         run: |
           docker compose cp api:/tmp/atlas-m05-evaluation.json .tmp/m05-evaluation.json || true
+          docker compose cp api:/tmp/atlas-m05-overview-evaluation.json .tmp/m05-overview-evaluation.json || true
           sudo chown -R "$(id -u):$(id -g)" "$ATLAS_TEST_MODEL_CACHE" "$ATLAS_TEST_OLLAMA_CACHE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: real-rag-evaluation
-          path: .tmp/m05-evaluation.json
+          path: .tmp/m05*-evaluation.json
       - run: docker compose logs --tail 70 api ollama indexer embedding
         if: failure()

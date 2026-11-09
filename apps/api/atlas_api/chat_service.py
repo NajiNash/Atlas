@@ -20,15 +20,18 @@ from atlas_api.embedding_models import SourceIndex
 from atlas_api.embedding_profile import QueryTooLong
 from atlas_api.embedding_provider import InferenceUnavailable
 from atlas_api.indexing import PROFILE_ID
-from atlas_api.llm_provider import Generation, GenerationError
+from atlas_api.llm_provider import MAX_ANSWER_CHARS, Generation, GenerationError
 from atlas_api.models import Membership, now
 from atlas_api.rag_context import (
     OVERVIEW,
     build_prompt,
     canonicalize_references,
     contextual_query,
+    overview_messages,
     overview_passages,
+    overview_schema,
     passage,
+    render_insight,
     resolve_selection,
     select_context,
     selection_prompt,
@@ -175,7 +178,9 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
                     passage(source, chunk, parent.similarity - 0.02) for source, chunk in rows
                 ]
     evidence = select_context(
-        candidates, "" if overview else query, max_bytes=min(4400, settings.llm_context_tokens // 2)
+        candidates, "" if overview else query,
+        max_bytes=4400 if overview else min(4400, settings.llm_context_tokens // 2),
+        overview=overview,
     )
     if not evidence:
         return Prepared([], [], overview, total - complete, "insufficient_evidence")
@@ -186,12 +191,16 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
                 evidence,
                 history,
                 overview,
-                settings.llm_context_tokens - 1024,
+                settings.llm_context_tokens - (0 if overview else 1024),
                 settings.llm_output_tokens,
             )
             break
         except GenerationError:
-            evidence.pop()
+            if overview and history:
+                # Fresh document evidence takes priority over old conversational wording.
+                history.pop(0)
+            else:
+                evidence.pop()
     if not evidence:
         raise GenerationError("context_limit")
     return Prepared(evidence, messages, overview, total - complete, None)
@@ -364,36 +373,69 @@ async def events(
                     if prepared.overview else "Writing from evidence",
                     incomplete_sources=prepared.incomplete,
                 )
-                visible_chars = 0
-                async with aclosing(
-                    request.app.state.llm.stream(prepared.messages, result)
-                ) as upstream:
-                    async for _delta in upstream:
-                        if await request.is_disconnected():
-                            return
-                        if monotonic() - last_check >= 1:
-                            await anyio.to_thread.run_sync(
-                                check_live, request, workspace_id, body, turn_id,
-                                list({item.source_id for item in prepared.evidence}),
-                            )
-                            last_check = monotonic()
-                        candidate = result.text.lstrip()
-                        marker = "INSUFFICIENT_EVIDENCE"
-                        if not (marker.startswith(candidate) or candidate.startswith(marker)):
-                            yield event("delta", text=result.text[visible_chars:])
-                            visible_chars = len(result.text)
-                evidence = (
-                    prepared.evidence
-                    if prepared.answer_evidence is None
-                    else prepared.answer_evidence
+                plans = overview_messages(prepared.messages) if prepared.overview else [
+                    prepared.messages
+                ]
+                for number, messages in enumerate(plans, 1):
+                    piece = Generation()
+                    visible_chars = 0
+                    prefix = (("\n\n" if result.text else "") + f"{number}. ") if (
+                        prepared.overview
+                    ) else ""
+                    options = {
+                        "output_tokens": settings.llm_output_tokens // len(plans),
+                        "schema": overview_schema(),
+                    } if (
+                        prepared.overview
+                    ) else {}
+                    async with aclosing(
+                        request.app.state.llm.stream(messages, piece, **options)
+                    ) as upstream:
+                        async for _delta in upstream:
+                            if await request.is_disconnected():
+                                return
+                            if monotonic() - last_check >= 1:
+                                await anyio.to_thread.run_sync(
+                                    check_live, request, workspace_id, body, turn_id,
+                                    list({item.source_id for item in prepared.evidence}),
+                                )
+                                last_check = monotonic()
+                            if len(result.text) + len(prefix) + len(piece.text) > MAX_ANSWER_CHARS:
+                                raise GenerationError("response_limit")
+                            candidate = piece.text.lstrip()
+                            marker = "INSUFFICIENT_EVIDENCE"
+                            if not prepared.overview and not (
+                                marker.startswith(candidate) or candidate.startswith(marker)
+                            ):
+                                yield event("delta", text=piece.text[visible_chars:])
+                                visible_chars = len(piece.text)
+                    for key, value in piece.usage.items():
+                        result.usage[key] = result.usage.get(key, 0) + value
+                    if prepared.overview:
+                        payload = json.loads(messages[-1]["content"])
+                        piece.text = render_insight(piece.text, payload["EVIDENCE"][0])
+                    if piece.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
+                        prepared.abstention = "insufficient_evidence"
+                        result.text = ABSTENTIONS["insufficient_evidence"]
+                        if not visible_chars:
+                            yield event("delta", text=result.text)
+                        break
+                    evidence = (
+                        prepared.evidence
+                        if prepared.answer_evidence is None
+                        else prepared.answer_evidence
+                    )
+                    if prepared.overview:
+                        if len(result.text) + len(prefix) + len(piece.text) > MAX_ANSWER_CHARS:
+                            raise GenerationError("response_limit")
+                        yield event("delta", text=prefix + piece.text)
+                    else:
+                        piece.text = canonicalize_references(piece.text, len(evidence))
+                    result.text += prefix + piece.text
+                labels = [] if prepared.abstention else validate_answer(
+                    result.text, len(prepared.evidence if prepared.answer_evidence is None else
+                                     prepared.answer_evidence)
                 )
-                result.text = canonicalize_references(result.text, len(evidence))
-                labels = validate_answer(result.text, len(evidence))
-                if result.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
-                    prepared.abstention = "insufficient_evidence"
-                    result.text = ABSTENTIONS["insufficient_evidence"]
-                    if not visible_chars:
-                        yield event("delta", text=result.text)
             result.usage = {
                 **selection_usage,
                 **{f"answer_{key}": value for key, value in result.usage.items()},

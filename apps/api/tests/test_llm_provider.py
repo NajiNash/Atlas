@@ -179,3 +179,35 @@ def test_only_default_model_has_an_implicit_artifact_pin(model):
                 await provider.check()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_per_insight_output_budget_is_sent_to_the_configured_provider(local):
+    async def run():
+        seen = []
+
+        def respond(request):
+            seen.append(json.loads(request.content))
+            body = (
+                '{"message":{"content":"ok"},"done":true,"done_reason":"stop"}' if local else
+                'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}'
+            )
+            return httpx.Response(200, text=body)
+
+        settings = Settings(_env_file=None, **({} if local else {
+            "llm_provider": "hosted", "llm_url": "https://configured.example/v1",
+            "llm_model": "configured-model", "llm_api_key": "test-only-key",
+        }))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            provider = HTTPProvider(settings, client)
+            async for _ in provider.stream([], Generation(), output_tokens=213):
+                pass
+            assert (seen[0]["options"]["num_predict"] if local else
+                    seen[0]["max_tokens"]) == 213
+            for invalid in (0, settings.llm_output_tokens + 1):
+                with pytest.raises(GenerationError, match="output_limit"):
+                    async for _ in provider.stream([], Generation(), output_tokens=invalid):
+                        pass
+            assert len(seen) == 1
+
+    asyncio.run(run())

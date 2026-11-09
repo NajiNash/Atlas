@@ -50,6 +50,11 @@ samples, and why reference integrity still differs from claim support. Compare t
 with the rejected self-editing approach and its observed anchoring errors.
 6. Compare local NDJSON and hosted SSE in `llm_provider.py`. Examine credentials, model artifact identity, actual usage, response limits and provider cancellation.
 7. Read `0005_rag_chat.py`: foreign keys and deletion triggers enforce retention even outside HTTP handlers.
-8. Run `scripts/evaluate_rag.py` and inspect the actual answers against their excerpts. Valid reference IDs and claim support are different checks. Prompt injection defenses reduce risk; the absence of tools prevents external actions but cannot guarantee model obedience.
+8. Run `scripts/evaluate_rag.py` and `scripts/evaluate_overview.py` and inspect the actual answers against their excerpts. Valid reference IDs and claim support are different checks. Prompt injection defenses reduce risk; the absence of tools prevents external actions but cannot guarantee model obedience.
+
+For broad questions, trace the separate per-excerpt JSON generations and verified
+quotation binding. Compare the aggregate output budget with a universal answer
+length cap: a gate that checks topic words and pages can still accept a shallow
+answer. The focused evaluation also checks explanation depth and distinct coverage.
 
 See [M05 decisions and validation](m05-rag-chat.md) for the model comparison, reproducible evaluation and remaining limits.

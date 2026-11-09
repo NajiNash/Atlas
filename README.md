@@ -7,6 +7,8 @@ Atlas is an AI knowledge and research platform, being built one milestone at a t
 Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. Milestone 05 adds private research conversations, streamed answers grounded in selected excerpts, and inspectable source references. Optional local Ollama inference uses the pinned Qwen3.5 4B model in non-thinking mode. Research agents remain planned. The public workflow is a conceptual preview.
 
 M05 includes reproducible real-model quality gates alongside deterministic tests.
+Broad insight requests use distinct sampled excerpts and explain each insight’s
+meaning and practical implication with a verified source quotation.
 See [acceptance evidence and operating limits](docs/m05-rag-chat.md#acceptance-evidence).
 
 ## Run on Windows 11
@@ -46,7 +48,7 @@ docker compose --profile llm up --build -d --wait
 docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
 ```
 
-The model download is about 3.3 GB; measured inference RAM was about 4.4–4.8 GiB under a 6 GiB cap, plus the existing stack. The tested Docker memory budget was 7.58 GiB on a 16 GB laptop. It uses four CPU threads and a persistent cache, with no exposed inference port. [M05 operations, architecture and evaluation](docs/m05-rag-chat.md) explains source selection, citations, private history, safe failures and hosted configuration. Stopping Ollama leaves M01–M04 available.
+The model download is about 3.3 GB; measured inference RAM was about 4.4–5.6 GiB under a 6 GiB cap, plus the existing stack. The tested Docker memory budget was 7.58 GiB on a 16 GB laptop. It uses four CPU threads and a persistent cache, with no exposed inference port. [M05 operations, architecture and evaluation](docs/m05-rag-chat.md) explains source selection, citations, private history, safe failures and hosted configuration. Stopping Ollama leaves M01–M04 available.
 
 ## Native development with hot reload
 

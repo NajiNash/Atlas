@@ -19,14 +19,21 @@ class ContractProvider:
     async def check(self):
         return None
 
-    async def stream(self, messages, result, *, schema=None):
+    async def stream(self, messages, result, *, schema=None, output_tokens=None):
         payload = json.loads(messages[-1]["content"])
         question = payload.get("question", "")
         if "model failure" in question.lower():
             raise GenerationError()
         text = payload["EVIDENCE"][0]["excerpt"]
         answer = f"The source describes this point. {text[:240]} [S1]"
-        if schema is not None:
+        if payload.get("coverage") == "sampled excerpts":
+            quote = " ".join(text.split()[:12])
+            answer = json.dumps({
+                "quote": quote,
+                "meaning": "This is a source fact.",
+                "implication": "This could help a reader inspect the cited passage.",
+            })
+        elif schema is not None:
             answer = json.dumps(
                 {
                     "evidence_ids": [item["id"] for item in payload["EVIDENCE"]],

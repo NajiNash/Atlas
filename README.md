@@ -8,7 +8,9 @@ Milestone 03 adds workspace source libraries with background ingestion of text-b
 
 M05 includes reproducible real-model quality gates alongside deterministic tests.
 Broad insight requests use distinct sampled excerpts and explain each insight’s
-meaning and practical implication with a verified source quotation.
+meaning and practical implication with a verified source quotation. The real-model
+regressions cover the full RFC 9110 HTML webpage as well as PDFs; interrupted
+answers reconcile their saved terminal state before retry.
 See [acceptance evidence and operating limits](docs/m05-rag-chat.md#acceptance-evidence).
 
 ## Run on Windows 11

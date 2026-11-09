@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -49,9 +50,9 @@ class ScriptedProvider:
         answer = self.answer
         payload = json.loads(messages[-1]["content"])
         if payload.get("coverage") == "sampled excerpts":
-            quote = " ".join(payload["EVIDENCE"][0]["excerpt"].split()[:12])
+            quote_id = next(iter(payload["QUOTATIONS"]), "")
             answer = json.dumps({
-                "quote": quote,
+                "quote_id": quote_id,
                 "meaning": "This is a source fact.",
                 "implication": "This could help a reader inspect the cited passage.",
             })
@@ -458,7 +459,8 @@ def test_embedding_query_limit_is_distinct_from_inference_outage(chat):
 def test_three_insight_request_retains_three_distant_substantive_passages(chat):
     client, engine, provider, workspace, _, _ = chat
     source = ready_source(engine, workspace, [
-        " ".join(f"topic{index}term{word}" for word in range(75)) for index in range(8)
+        " ".join(f"Topic{index}term{word}" for word in range(12)) + ".\n\n" +
+        " ".join(f"topic{index}term{word}" for word in range(12, 75)) for index in range(8)
     ])
     indexing.reconcile(engine, client.app.state.source_queue)
     indexing.process(engine, client.app.state.embedding_provider, source, 1)
@@ -528,7 +530,8 @@ def test_unverified_insight_is_neither_streamed_nor_published(chat, quote):
 def test_large_document_overview_samples_sixteen_positions_within_evidence_budget(chat):
     client, engine, provider, workspace, _, _ = chat
     document = ready_source(engine, workspace, [
-        " ".join(f"topic{index}term{word}" for word in range(45)) for index in range(32)
+        " ".join(f"Topic{index}term{word}" for word in range(12)) + ".\n\n" +
+        " ".join(f"topic{index}term{word}" for word in range(12, 45)) for index in range(32)
     ])
     indexing.reconcile(engine, client.app.state.source_queue)
     generation = 1
@@ -545,3 +548,85 @@ def test_large_document_overview_samples_sixteen_positions_within_evidence_budge
     assert "".join(item["text"] for item in stream if item["type"] == "delta") == (
         stream[-1]["text"]
     )
+
+
+def test_real_html_quote_failure_is_terminal_before_error_and_retry_preserves_history(chat):
+    client, engine, provider, workspace, _, conversation = chat
+    fixture_path = Path(__file__).parent / "fixtures/rfc9110-overview-excerpts.json"
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    html_source = ready_source(engine, workspace, [
+        item["text"] for item in fixture["excerpts"]
+    ], kind="url")
+    with Session(engine) as db, db.begin():
+        source = db.get(Source, html_source)
+        source.original_url = source.final_url = fixture["source_url"]
+    indexing.reconcile(engine, client.app.state.source_queue)
+    indexing.process(engine, client.app.state.embedding_provider, html_source, 1)
+    broken = True
+    calls = 0
+
+    async def html_provider(messages, result, *, schema=None, output_tokens=None):
+        nonlocal calls
+        calls += 1
+        payload = json.loads(messages[-1]["content"])
+        if broken and calls == 3:
+            # Actual failed Qwen quotation: removing the parenthetical/alternative
+            # and inserting a period must still be rejected, even if it sounds plausible.
+            data = {"quote": "A server that responds with a final status code before reading "
+                    "the entire request content SHOULD indicate whether it intends to "
+                    "close the connection.", "meaning": "A plausible interpretation.",
+                    "implication": "This could mislead a client."}
+        else:
+            assert payload["QUOTATIONS"]
+            assert schema["properties"]["quote_id"]["enum"] == ["", *payload["QUOTATIONS"]]
+            data = {"quote_id": next(iter(payload["QUOTATIONS"])),
+                    "meaning": "The cited source explains an operational constraint.",
+                    "implication": "This could help readers apply the stated rule."}
+        result.text = json.dumps(data)
+        yield result.text
+
+    provider.stream = html_provider
+    token = client.cookies.get(client.app.state.settings.cookie_name)
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    request = Request({"type": "http", "method": "POST", "path": "/", "app": client.app,
+                       "headers": [(b"cookie", f"atlas_session={token}".encode())]}, receive)
+    from scripts.evaluate_overview import HTML_QUESTION
+
+    body = ChatInput(conversation_id=UUID(conversation), request_id=uuid4(),
+                     question=HTML_QUESTION, source_ids=[html_source])
+    with Session(engine) as db:
+        turn_id = claim(db, request, workspace, body)
+
+    async def fail_and_close_reader():
+        stream = stream_events(request, workspace, body, turn_id)
+        deltas = 0
+        async for frame in stream:
+            value = json.loads(frame.removeprefix("data: "))
+            deltas += value["type"] == "delta"
+            if value["type"] == "error":
+                assert value["code"] == "invalid_citations" and deltas == 2
+                with Session(engine) as db:
+                    turn = db.get(ChatTurn, turn_id)
+                    assert turn.status == "failed" and turn.completed_at is not None
+                    assert turn.answer is None and turn.citation_count == 0
+                # The frontend cancels its reader after this terminal frame.
+                await stream.aclose()
+                return
+        pytest.fail("Missing terminal error")
+
+    asyncio.run(fail_and_close_reader())
+    broken = False
+    retry = events(send(chat, source_ids=[str(html_source)], question=HTML_QUESTION))
+    assert retry[-1]["type"] == "done" and retry[-1]["outcome"] == "overview"
+    references = next(item["citations"] for item in retry if item["type"] == "citations")
+    assert len(references) == 3
+    assert all(
+        item["kind"] == "url" and item["url"] == fixture["source_url"] for item in references
+    )
+    history = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()["turns"]
+    assert [turn["status"] for turn in history] == ["failed", "complete"]
+    assert history[0]["outcome"] == "invalid_citations" and history[0]["answer"] is None
+    assert history[0]["citations"] == [] and history[1]["answer"] == retry[-1]["text"]

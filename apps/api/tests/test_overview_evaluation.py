@@ -58,3 +58,35 @@ def test_depth_gate_preserves_typical_case_qualifiers_in_the_explanation(qualifi
         check_depth(
             qualified.replace("Meaning: a client", f"Meaning: {equivalent} a client"), REFERENCES
         )
+
+
+def test_depth_gate_rejects_a_meaning_that_only_copies_the_quotation():
+    repeated = ANSWER.replace(
+        "Meaning: a client can ask\nwhether its saved copy still matches by sending If-None-Match, "
+        "rather than always\nrequesting another complete body [S1].",
+        "Meaning: An ETag identifies a version of a representation. [S1].",
+    )
+    assert repeated != ANSWER
+    with pytest.raises(AssertionError, match="merely repeats"):
+        check_depth(repeated, REFERENCES)
+
+
+def test_depth_gate_does_not_upgrade_an_rfc_recommendation_to_a_requirement():
+    source = ANSWER.replace("An ETag identifies a version of a representation.",
+                            "Clients SHOULD preserve the request qualifier in this operation.")
+    bad = source.replace(
+        "Meaning: a client", "Meaning: clients must perform an operation; a client"
+    )
+    with pytest.raises(AssertionError, match="recommendation"):
+        check_depth(bad, REFERENCES)
+    check_depth(source.replace("Meaning: a client", "Meaning: a client SHOULD"), REFERENCES)
+
+
+def test_depth_gate_does_not_accept_a_prefixed_copy_as_an_explanation():
+    repeated = ANSWER.replace(
+        "Meaning: a client can ask\nwhether its saved copy still matches by sending If-None-Match, "
+        "rather than always\nrequesting another complete body [S1].",
+        "Meaning: This means An ETag identifies a version of a representation. [S1].",
+    )
+    with pytest.raises(AssertionError, match="merely repeats"):
+        check_depth(repeated, REFERENCES)

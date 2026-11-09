@@ -1,0 +1,27 @@
+{
+  "source_url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+  "description": "Unmodified public RFC Editor HTML extraction excerpts; original 491-chunk source. RFC 9110 / IETF Trust.",
+  "excerpts": [
+    {
+      "ordinal": 31,
+      "text": "ween the user agent (UA) and the origin server (O).¶\n\nrequest >\nUA ======================================= O\n< response\n\nFigure 1\n\n3.7. Intermediaries\n\nHTTP enables the use of intermediaries to satisfy requests through\na chain of connections. There are three common forms of HTTP\n\"intermediary\": proxy, gateway, and tunnel. In some cases,\na single intermediary might act as an origin server, proxy, gateway,\nor tunnel, switching behavior based on the nature of each request.¶\n\n> > > >\nUA =========== A =========== B =========== C =========== O\n< < < <\n\nFigure 2\n\nThe figure above shows three intermediaries (A, B, and C) between the\nuser agent and origin server. A request or response message that\ntravels the whole chain will pass through four separate connections.\nSome HTTP communication options\nmight apply only to the connection with the nearest, non-tunnel\nneighbor, only to the endpoints of the chain, or to all connections\nalong the chain. Although the diagram is linear, each participant might\nbe engaged in multiple, simultaneous communications. For example, B\nmight be receiving requests from many clients other than A, and/or",
+      "start_offset": 25406,
+      "end_offset": 26543,
+      "page_number": null
+    },
+    {
+      "ordinal": 217,
+      "text": ") response if\nit has already received some or all of the content for the\ncorresponding request, or if the framing indicates that there is no\ncontent.¶\n\nA server that sends a 100 (Continue) response MUST\nultimately send a final status code, once it receives and processes the\nrequest content, unless the connection is closed prematurely.¶\n\nA server that responds with a final status code before reading the\nentire request content SHOULD indicate whether it intends to\nclose the connection (e.g., see Section 9.6 of [HTTP/1.1]) or\ncontinue reading the request content.¶\n\nUpon receiving an HTTP/1.1 (or later) request that has a method, target URI,\nand complete header section that contains a 100-continue expectation and\nan indication that request content will follow, an origin server MUST\nsend either:¶\n\nan immediate response with a final status code, if that status can be\ndetermined by examining just the method, target URI, and header fields, or¶\n\nan immediate 100 (Continue) response to encourage the client\nto send the request content.¶\n\nThe origin server MUST NOT wait for the content\nbefore sending the 100 (Continue) response.¶",
+      "start_offset": 185533,
+      "end_offset": 186668,
+      "page_number": null
+    },
+    {
+      "ordinal": 465,
+      "text": "equirements have been added to check the target URI scheme's semantics\nand reject requests that don't meet any associated requirements.\n(Section 7.4)¶\n\nParameters in media type, media range, and expectation can be empty via\none or more trailing semicolons.\n(Section 5.6.6)¶\n\n\"Field value\" now refers to the value after multiple field lines are combined\nwith commas -- by far the most common use. To refer to a single header\nline's value, use \"field line value\".\n(Section 6.3)¶\n\nTrailer field semantics now transcend the specifics of chunked transfer coding.\nThe use of trailer fields has been further limited to allow generation\nas a trailer field only when the sender knows the field defines that usage and\nto allow merging into the header section only if the recipient knows the\ncorresponding field definition permits and defines how to merge. In all\nother cases, implementations are encouraged either to store the trailer\nfields separately or to discard them instead of merging.\n(Section 6.5.1)¶\n\nThe priority of the absolute form of the request URI over the Host\nheader field by origin servers has been made explicit to align with proxy handling.\n(Section 7.2)¶",
+      "start_offset": 407212,
+      "end_offset": 408377,
+      "page_number": null
+    }
+  ]
+}

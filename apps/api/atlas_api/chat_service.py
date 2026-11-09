@@ -384,7 +384,9 @@ async def events(
                     ) else ""
                     options = {
                         "output_tokens": settings.llm_output_tokens // len(plans),
-                        "schema": overview_schema(),
+                        "schema": overview_schema(
+                            json.loads(messages[-1]["content"])["EVIDENCE"][0]["excerpt"]
+                        ),
                     } if (
                         prepared.overview
                     ) else {}

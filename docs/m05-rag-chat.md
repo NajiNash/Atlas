@@ -131,6 +131,78 @@ the 194-page RFC is 300 seconds; this does not change the 150-second generation
 deadline. The manual real-model workflow runs both the original acceptance harness
 and the focused synthetic overview evaluation.
 
+## RFC HTML quotation and terminal-state correction — 2026-11-09
+
+The PDF-focused acceptance did not establish that the HTML path worked. The
+reported RFC Editor webpage was reproduced through normal URL ingestion with
+491 chunks and the same raw HTML SHA-256 as the existing source:
+`d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5`.
+The exact reported question is retained as `HTML_QUESTION` in the evaluator.
+
+In the isolated reproduction, the first two insights streamed, then
+`validate_overview_anchors` rejected the third quotation: Qwen replaced a
+parenthetical and the alternative “or continue reading the request content”
+with a period after “close the connection”. The normalized proposed quotation
+was not a substring of the supplied HTML excerpt. The 6–25-word quote instruction
+conflicted with the longer complete normative sentence. NFKC/whitespace matching
+was working correctly; removing words or accepting an approximate match would
+have hidden the fabricated quotation. Failed raw outputs are not retained in
+production, so the offending text was captured only in a public-RFC diagnostic.
+
+`atlas-grounded-v7` chooses a complete source anchor and offers its scoped ID
+through the generation schema. The server inserts its unchanged source wording
+and still independently validates that wording against the authorized live
+excerpt. Unknown/unoffered IDs, model-supplied literal quotations, fabricated
+references and partial answers fail closed. No fuzzy repair or source rewriting
+was added. Existing M03 chunks, offsets and M04 vectors do not need re-ingestion.
+
+Overview sampling now prefers intact multi-sentence paragraphs that state a
+reason or use, retaining the original diversity fallback. This avoids asking the
+model to invent practical significance for a definition or fragmented change
+list. Anchor selection retains caveats and whole qualifying clauses. The
+explanation framing distinguishes recommendations, requirements, permissions and
+qualified general cases. The model writes bounded explanatory/decision prose;
+the source quotation consumes no generated-copy budget. Overlong output had also
+produced repetitive implications, so prose is constrained to complete bounded
+sentences. The total 640 model-output tokens, 8,192-token context, 150-second
+request deadline, local model and memory cap remain unchanged.
+
+The original reported database turn already had `failed / invalid_citations`.
+The browser had fetched its `generating` snapshot when opening the new inquiry,
+then refreshed history only on success. It could therefore show that snapshot
+beside the terminal error. The desk now reloads authoritative history after every
+stream outcome. For delayed transport cleanup it identifies the interrupted turn,
+shows that saved status is being checked, and reconciles until terminal. A backend
+regression checks failure is committed before the error event and remains failed
+when the reader closes; retry preserves the failed turn and saves a separate
+complete answer.
+
+The exact HTML question passed three consecutive real-Qwen API runs in 51.77,
+51.97 and 53.18 seconds, including strict quote/depth/qualifier checks and history
+reload. A production-browser test submitted it twice against an independently
+ingested real HTML source and verified both saved complete answers after reload.
+Those two answers also passed the canonical Python quality checks. These are
+finite regression results; quote identity does not prove universal claim support.
+
+```powershell
+# Normal services, not the CI provider fixture:
+docker compose --profile llm up --build -d --wait
+docker compose exec -T api python scripts/evaluate_overview.py --rfc-html --repeats 3
+# After building/staging the production frontend and freeing port 3000:
+$env:CI = '1'
+$env:ATLAS_REAL_HTML_E2E = '1'
+npm run test:e2e -w apps/web -- real-html-overview.spec.ts --project=desktop --workers=1
+Remove-Item Env:CI, Env:ATLAS_REAL_HTML_E2E
+```
+
+The HTML evaluator and real-browser test create only their own account/workspace
+and clean up that workspace. Their reports contain public RFC material only;
+never use private documents with reporting evaluators. The normal CI browser job
+uses the visibly labeled provider double, including failure/retry checks on both
+viewports. The opt-in real browser test requires normal Ollama services. The
+manual real-model workflow additionally ingests the real HTML and repeats its
+exact question twice.
+
 ## Architecture
 
 ```mermaid

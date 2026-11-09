@@ -22,14 +22,20 @@ class ContractProvider:
     async def stream(self, messages, result, *, schema=None, output_tokens=None):
         payload = json.loads(messages[-1]["content"])
         question = payload.get("question", "")
+        if "invalid quotation" in question.lower():
+            await asyncio.sleep(0.75)
+            result.text = json.dumps({"quote_id": "Q999", "meaning": "A bad upstream result.",
+                                      "implication": "This could mislead."})
+            yield result.text
+            return
         if "model failure" in question.lower():
             raise GenerationError()
         text = payload["EVIDENCE"][0]["excerpt"]
         answer = f"The source describes this point. {text[:240]} [S1]"
         if payload.get("coverage") == "sampled excerpts":
-            quote = " ".join(text.split()[:12])
+            quote_id = next(iter(payload["QUOTATIONS"]), "")
             answer = json.dumps({
-                "quote": quote,
+                "quote_id": quote_id,
                 "meaning": "This is a source fact.",
                 "implication": "This could help a reader inspect the cited passage.",
             })

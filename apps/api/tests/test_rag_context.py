@@ -11,7 +11,10 @@ from atlas_api.rag_context import (
     build_prompt,
     canonicalize_references,
     contextual_query,
+    overview_anchor,
     overview_messages,
+    overview_quote_choices,
+    overview_schema,
     overview_substance,
     render_insight,
     resolve_selection,
@@ -243,14 +246,14 @@ def test_insight_plans_isolate_each_authorized_topic(question, count):
 
 def test_structured_insight_binds_only_its_verified_excerpt_and_can_abstain():
     item = {"id": "S2", "excerpt": "Validators identify a specific representation version."}
-    fields = {"quote": item["excerpt"], "meaning": "The identifier distinguishes versions.",
+    fields = {"quote_id": "Q1", "meaning": "The identifier distinguishes versions.",
               "implication": "This could guide validation."}
     rendered = render_insight(json.dumps(fields), item)
     assert validate_answer(rendered, 2) == ["S2"]
     assert render_insight(json.dumps(dict.fromkeys(fields, "")), item) == "INSUFFICIENT_EVIDENCE"
     for bad in [dict(fields, quote="Invented evidence cannot become a valid quotation."),
                 dict(fields, meaning="Unsupported [S1]"), dict(fields, implication=""),
-                dict(fields, extra="Unexpected field")]:
+                dict(fields, extra="Unexpected field"), dict(fields, quote_id="Q999")]:
         with pytest.raises(GenerationError, match="invalid_citations"):
             render_insight(json.dumps(bad), item)
 
@@ -278,3 +281,110 @@ def test_overview_excludes_index_fragments_without_an_index_heading():
         "Section 15.4.4\nSection 15.4.5\nSection 15.4.6\n"
         "Researchers Jane Smith and Sam Jones contributed review comments."
     )
+
+
+# Public RFC Editor HTML, section 10.1.1. The parenthetical/alternative are material.
+HTML_EXPECT = """<html><main><p>A server that responds with a final status code before reading the
+entire request content <em>SHOULD</em> indicate whether it intends to
+close the connection (e.g., see Section 9.6 of [HTTP/1.1]) or
+continue reading the request content.<a href="#paragraph">¶</a></p>
+<p>The origin server <strong>MUST NOT</strong> wait for the content
+before sending the 100 (Continue) response.<a href="#paragraph2">¶</a></p></main></html>"""
+
+
+def test_html_quote_choices_do_not_fabricate_a_shortened_normative_sentence():
+    from atlas_api.config import Settings
+    from atlas_api.source_extract import extract_html
+
+    source = extract_html(HTML_EXPECT.encode(), "https://www.rfc-editor.org/rfc/rfc9110.html",
+                          "text/html", Settings(_env_file=None)).segments[0].text
+    shortened = (
+        "A server that responds with a final status code before reading the entire request "
+        "content SHOULD indicate whether it intends to close the connection."
+    )
+    choices = overview_quote_choices(source)
+    assert choices and shortened not in choices
+    assert "The origin server MUST NOT wait for the content before sending the 100 " \
+           "(Continue) response." in choices
+    selected, _quote, _prefix = overview_anchor(source)
+    assert overview_schema(source)["properties"]["quote_id"]["enum"] == ["", selected]
+    rendered = render_insight(json.dumps({"quote_id": selected,
+                                         "meaning": "A source explanation.",
+                                         "implication": "This could guide a client."}),
+                              {"id": "S1", "excerpt": source})
+    assert validate_answer(rendered, 1) == ["S1"]
+    for quote in choices:
+        validate_overview_anchors(
+            f'Evidence: "{quote}" [S1]. Meaning: A source explanation [S1].', {"S1": source}
+        )
+    with pytest.raises(GenerationError, match="invalid_citations"):
+        validate_overview_anchors(
+            f'Evidence: "{shortened}" [S1]. Meaning: A plausible claim [S1].', {"S1": source}
+        )
+    with pytest.raises(GenerationError, match="invalid_citations"):
+        render_insight(json.dumps({"quote": shortened, "meaning": "A plausible explanation.",
+                                   "implication": "This could mislead a reader."}),
+                       {"id": "S1", "excerpt": source})
+
+
+def test_quote_choices_preserve_parentheticals_negation_and_html_paragraph_boundaries():
+    text = (
+        "A server SHOULD respond (including after an interim response) or close the connection.¶"
+        "\n\nClients MUST NOT retry a non-idempotent request automatically.¶"
+    )
+    assert overview_quote_choices(text) == [
+        "A server SHOULD respond (including after an interim response) or close the connection.",
+        "Clients MUST NOT retry a non-idempotent request automatically.",
+    ]
+    assert overview_quote_choices("incomplete source clause without a sentence ending") == []
+
+
+def test_insight_prose_bounds_fit_the_existing_per_insight_token_budget():
+    schema = overview_schema("A source explains a useful operational rule.")
+    assert schema["properties"]["meaning"]["maxLength"] == 320
+    assert schema["properties"]["implication"]["maxLength"] == 320
+    for field in ("meaning", "implication"):
+        fields = {"quote_id": "Q1", "meaning": "A useful explanation.",
+                  "implication": "This could guide an implementation."}
+        fields[field] = "x" * 321
+        with pytest.raises(GenerationError, match="invalid_citations"):
+            render_insight(json.dumps(fields), {
+                "id": "S1", "excerpt": "A source explains a useful operational rule."
+            })
+
+
+def test_quote_choices_skip_abbreviation_splits_that_would_drop_parenthetical_qualifiers():
+    source = (
+        "A server SHOULD validate requests (e.g. Some clients need extra checks) before replying."
+    )
+    assert overview_quote_choices(source) == []
+
+
+def test_overview_prefers_explanations_of_consequences_without_changing_focused_ranking():
+    source = uuid4()
+    texts = ["The Delta header identifies a named representation field."]
+    texts += [f"Rule {index} describes an operational behavior. "
+              f"This matters because clients use behavior {index} when choosing an action."
+              for index in range(3)]
+    texts += ["The final appendix lists a changed definition for a field."]
+    candidates = [excerpt(text, source=source).model_copy(update={"ordinal": index})
+                  for index, text in enumerate(texts)]
+    overview = select_context(candidates, "", overview=True)
+    assert {item.ordinal for item in overview} == {1, 2, 3}
+    assert all(item.text == texts[item.ordinal] for item in overview)
+    assert select_context(candidates, "")[0].ordinal == 0
+
+
+@pytest.mark.parametrize("source,prefix", [
+    ("Clients SHOULD preserve the stated exception in this operation.", "This recommendation "),
+    ("Clients MUST preserve the stated exception in this operation.", "This requirement "),
+    ("Clients MAY use the documented alternative in this operation.", "This permission "),
+    ("The MAY 2022 document describes an operational exception.", "This means "),
+    ("MUSTARD describes a named project and its operational exceptions.", "This means "),
+])
+def test_source_anchor_retains_its_actual_force_without_inventing_a_new_rule(source, prefix):
+    quote_id, quote, actual_prefix = overview_anchor(source)
+    assert quote_id == "Q1" and quote == source and actual_prefix == prefix
+    schema = overview_schema(source)
+    assert schema["properties"]["quote_id"]["enum"] == ["", "Q1"]
+    assert prefix in schema["properties"]["meaning"]["pattern"]

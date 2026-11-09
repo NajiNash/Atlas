@@ -31,7 +31,8 @@ jobs:
         run: |
           docker compose exec -T api python scripts/evaluate_rag.py
           docker compose exec -T api python scripts/evaluate_overview.py
-      - name: Collect synthetic evaluation report
+          docker compose exec -T api python scripts/evaluate_overview.py --rfc-html --repeats 2
+      - name: Collect public and synthetic evaluation reports
         if: always()
         run: |
           docker compose cp api:/tmp/atlas-m05-evaluation.json .tmp/m05-evaluation.json || true

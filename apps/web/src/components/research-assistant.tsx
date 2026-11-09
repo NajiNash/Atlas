@@ -72,6 +72,7 @@ export function ResearchAssistant({
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [mutating, setMutating] = useState(false);
+  const [settlingTurn, setSettlingTurn] = useState<string | null>(null);
   const stream = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -114,9 +115,18 @@ export function ResearchAssistant({
     return () => controller.abort();
   }, [active, base, onExpired, refresh]);
 
+  useEffect(() => {
+    if (busy || !settlingTurn || !turns.some((turn) =>
+      turn.id === settlingTurn && turn.status === "generating")) return;
+    // Transport cancellation can reach the server just after the first history refresh.
+    const timer = setTimeout(() => setRefresh((current) => current + 1), 1000);
+    return () => clearTimeout(timer);
+  }, [busy, settlingTurn, turns]);
+
   function choose(id: string) {
     stream.current?.abort();
     setBusy(false); setDraft(""); setTurns([]); setError(""); setStatus("");
+    setSettlingTurn(null);
     setActive(id);
     if (id && id === active) setRefresh((value) => value + 1);
     setLoading(Boolean(id));
@@ -129,9 +139,11 @@ export function ResearchAssistant({
     const controller = new AbortController();
     stream.current = controller;
     setBusy(true); setDraft(""); setError(""); setStatus("Opening inquiry");
+    setSettlingTurn(null);
     const value = question.trim();
+    let id = active;
+    let turnId: string | null = null;
     try {
-      let id = active;
       if (!id) {
         const created = await atlasApi<Inquiry>(
           `${base}/conversations`, "POST", {}, controller.signal,
@@ -156,6 +168,7 @@ export function ResearchAssistant({
       }
       let complete = false;
       await readChatStream(response, (event) => {
+        if (event.type === "metadata") turnId = event.turn_id || null;
         if (event.type === "status") setStatus((event.message || "Working with evidence") +
           (event.incomplete_sources ? ` · ${event.incomplete_sources} source(s) awaiting indexing` : ""));
         if (event.type === "delta") setDraft((text) => text + (event.text || ""));
@@ -169,7 +182,17 @@ export function ResearchAssistant({
     } catch (cause) {
       setDraft("");
       if (controller.signal.aborted) setStatus("Generation stopped. Your question is ready to retry.");
-      else report(cause);
+      else {
+        setStatus("Generation failed. Your question is ready to retry.");
+        report(cause);
+      }
+      // A newly opened inquiry can have cached the claimed, generating turn.
+      // Error frames are emitted after the server commits its terminal state.
+      if (id) {
+        setSettlingTurn(turnId);
+        setLoading(true);
+        setRefresh((current) => current + 1);
+      }
     } finally {
       stream.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -247,7 +270,9 @@ export function ResearchAssistant({
                   </>
                 ) : <p className="field-help">{turn.outcome === "evidence_removed"
                   ? "This answer was removed because its source evidence is no longer available."
-                  : turn.status === "generating" ? "This answer is still in progress. Reload after it finishes."
+                  : turn.status === "generating" ? (turn.id === settlingTurn
+                    ? "Checking the saved status of this interrupted answer…"
+                    : "This answer is still in progress. Reload after it finishes.")
                     : "This answer did not finish. Ask the question again to retry."}</p>}
               </article>)}
               {busy && <article className="research-turn" aria-busy="true">

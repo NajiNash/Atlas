@@ -293,3 +293,46 @@ Starlette TestClient adapter deprecation warning remains non-blocking.
   Reproduced with `PYTHONPATH` unset, then declared the project root explicitly in
   pytest configuration. No runtime code, assertion, timeout or dependency changed
   in this correction.
+
+## M05 RFC HTML quotations and terminal recovery — 2026-11-09
+
+- Reproduced the reported exact question using normal ingestion of the real RFC
+  Editor HTML, with 491 chunks and SHA-256
+  `d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5`,
+  matching the existing source. Two insights streamed before the third failed
+  exact quotation matching: the model removed a parenthetical/alternative and
+  inserted a period. The existing user's turn was already persisted failed;
+  its raw failed model response was not retained. The offending quote was
+  captured in the isolated public-source reproduction.
+- Final `atlas-grounded-v7`: three consecutive exact-question HTML API runs
+  passed with actual pinned local Qwen3.5 4B, in **51.77, 51.97 and 53.18 s**.
+  Three distinct substantive insights, literal source anchors, depth, qualifiers,
+  ordered streaming events and complete persisted history were verified each time.
+- The production Atlas browser submitted the exact question **twice** against
+  independently ingested real HTML. Both answers saved complete with three
+  verified citations, survived reload and passed the canonical depth/qualifier
+  evaluation. The desktop test passed in 3.7 minutes including ingestion.
+- The unchanged eight-case real-Qwen RAG harness passed, including follow-up,
+  history, both relevance-order probes, source-deletion redaction and cleanup.
+  The synthetic overview passed in **55.66 s**; the complete unmodified 194-page
+  RFC PDF (514 chunks) passed in **70.30 s** with the stricter quality gates.
+- Ruff and the full PostgreSQL/Redis backend suite: **187 passed**. New checks
+  cover extracted HTML boundaries, unchanged parentheticals/negation, unknown
+  anchor rejection, long-document evidence selection, bounded complete prose,
+  failure committed before the error event, reader cancellation and successful
+  retry preserving failed history. No SQLite substitute or working-DB reset.
+- Frontend: ESLint, strict TypeScript, **30 component tests**, and final production
+  build passed. Error/EOF tests include delayed server cancellation and history
+  reconciliation; the client never invents a saved terminal state.
+- Complete production Playwright suite with CI's one worker: **26 passed** on
+  desktop/mobile with real PostgreSQL/Redis/ingestion/BGE and the explicitly
+  labeled generation double. The two opt-in real-Qwen HTML viewport cases are
+  skipped in this fixture suite; the desktop real-Qwen case was run separately
+  as described above. Existing tests/assertions were not disabled or weakened.
+- Real M04 PDF indexing, page retrieval, restart and deletion passed with Ollama
+  stopped. The unchanged offline BGE benchmark passed: Recall@5 **1.0**, MRR
+  **1.0**, Top-1 **1.0**, over 11 labeled queries and two irrelevant probes.
+- All reporting evaluators used their own workspaces and public/synthetic data.
+  Reports/screenshots remain ignored under `.tmp/` or `test-results/`. No schema,
+  dependency, source-extraction or M04 vector-profile changes were required.
+  See [the precise correction and operating commands](m05-rag-chat.md#rfc-html-quotation-and-terminal-state-correction--2026-11-09).

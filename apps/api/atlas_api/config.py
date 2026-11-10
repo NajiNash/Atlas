@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     redis_url: str = "redis://127.0.0.1:6379/0"
     embedding_url: str = ""
+    rerank_url: str = ""
     llm_provider: str = "ollama"
     llm_url: str = "http://ollama:11434"
     llm_model: str = "qwen3.5:4b-q4_K_M"
@@ -78,6 +79,14 @@ class Settings(BaseSettings):
         value = value.rstrip("/")
         if value not in {"", "http://embedding:8001", "http://127.0.0.1:8001"}:
             raise ValueError("Use the private Atlas embedding service")
+        return value
+
+    @field_validator("rerank_url")
+    @classmethod
+    def private_reranker(cls, value: str) -> str:
+        value = value.rstrip('/')
+        if value not in {'', 'http://reranker:8002', 'http://127.0.0.1:8002'}:
+            raise ValueError('Use the private Atlas reranker service')
         return value
 
     @model_validator(mode="after")

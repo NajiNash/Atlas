@@ -39,6 +39,7 @@ services:
       ATLAS_SESSION_HOURS: ${ATLAS_SESSION_HOURS:-168}
       ATLAS_REDIS_URL: redis://redis:6379/0
       ATLAS_EMBEDDING_URL: http://embedding:8001
+      ATLAS_RERANK_URL: ${ATLAS_RERANK_URL-http://reranker:8002}
       ATLAS_SOURCE_STORAGE: /data/sources
       TMPDIR: /data/sources
       ATLAS_PDF_MAX_BYTES: ${ATLAS_PDF_MAX_BYTES:-20971520}
@@ -131,6 +132,22 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 180s
+  reranker:
+    build:
+      context: .
+      dockerfile: infra/embedding.Dockerfile
+    command: ["uvicorn", "inference.rerank_service:app", "--host", "0.0.0.0", "--port", "8002", "--limit-concurrency", "4", "--no-access-log"]
+    volumes:
+      - atlas_model_cache:/model-cache
+    cpus: 2.0
+    mem_limit: 768m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/ready', timeout=2)"]
       interval: 5s
       timeout: 3s
       retries: 12

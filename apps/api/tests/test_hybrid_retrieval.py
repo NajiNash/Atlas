@@ -1,0 +1,270 @@
+"""Real PostgreSQL FTS and authorization; inference is an explicit deterministic double."""
+# ruff: noqa: F811 -- pytest fixture imports are intentionally reused as test arguments.
+
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import delete, event, select, text
+from sqlalchemy.orm import Session
+from test_semantic_search import (
+    Encoder,
+    query,
+    ready_source,
+    search_stack,  # noqa: F401 -- integration fixture
+    unit,
+)
+from test_source_ingestion import context  # noqa: F401 -- transitive fixture
+
+from atlas_api import indexing
+from atlas_api.hybrid_retrieval import candidates, fuse, lexical_passages, rerank, retrieve
+from atlas_api.models import Membership
+from atlas_api.rag_context import is_overview
+from atlas_api.rerank_provider import RerankUnavailable
+from atlas_api.retrieval import Passage, SearchResults
+from atlas_api.source_models import Source, SourceChunk
+
+
+def passage(index: int) -> Passage:
+    return Passage(
+        source_id=uuid4(),
+        chunk_id=uuid4(),
+        title="Example",
+        kind="url",
+        text=f"Example {index}.",
+        ordinal=index,
+        start_offset=0,
+        end_offset=10,
+        page_number=None,
+        url="https://example.org",
+        similarity=0.7,
+    )
+
+
+def test_rrf_deduplicates_channel_votes_and_preserves_source_identity():
+    first, second, third = [passage(i) for i in range(3)]
+    ranked = fuse([first, second, second], [second, third])
+    assert [p.chunk_id for p in ranked] == [second.chunk_id, first.chunk_id, third.chunk_id]
+    assert ranked[0].text == second.text and ranked[0].source_id == second.source_id
+    assert ranked[0].similarity == second.similarity
+    assert "ranking_score" not in ranked[0].model_dump()
+    assert fuse([], []) == []
+    assert fuse([first], [])[0].chunk_id == first.chunk_id
+    assert fuse([], [first])[0].chunk_id == first.chunk_id
+    assert fuse([first, first, second], []) == fuse([first, second], [])
+    assert fuse([first, second], [second, first]) == fuse([first, second], [second, first])
+
+
+class Scores:
+    def score(self, query, texts):
+        return [1.0 if "exact" in text else 0.0 for text in texts]
+
+
+def test_reranking_preserves_text_and_has_observable_safe_fallback(caplog):
+    first, second = passage(0), passage(1).model_copy(update={"text": "An exact result."})
+    initial = SearchResults(
+        items=fuse([first, second], []), indexed_sources=1, incomplete_sources=0
+    )
+    result = rerank("exact", initial, Scores())
+    assert result.rerank_status == "applied"
+    assert result.items[0].chunk_id == second.chunk_id
+    assert result.items[0].text == second.text
+
+    class Unavailable:
+        def score(self, query, texts):
+            raise RerankUnavailable("timeout")
+
+    fallback = rerank("a private question", initial, Unavailable())
+    assert fallback.items == initial.items and fallback.rerank_status == "timeout"
+    assert "timeout" in caplog.text and "private question" not in caplog.text
+    assert second.text not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ETag",
+        "If-None-Match",
+        "Cache-Control",
+        "304",
+        "HTTP/3",
+        '"weak comparison"',
+        "  If-None-Match\u00a0 ",
+        "ＥＴａｇ",
+    ],
+)
+def test_postgres_fts_technical_identifiers_and_phrases(search_stack, text):
+    client, engine, delivery, workspace = search_stack
+    source = ready_source(
+        engine,
+        workspace,
+        [
+            "ETag If-None-Match uses weak comparison. Cache-Control accompanies 304 over HTTP/3.",
+            "Weak recommendations and comparison tables are unrelated to the requested phrase.",
+        ],
+        kind="url",
+    )
+    indexing.reconcile(engine, delivery)
+    indexing.process(engine, Encoder(), source, 1)
+    with Session(engine) as db:
+        user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace))
+        found = lexical_passages(db, user_id, workspace, text, unit(0))
+    assert found and found[0].ordinal == 0 and found[0].source_id == source
+    if text.startswith('"'):
+        assert len(found) == 1
+
+
+@pytest.mark.parametrize("text", ["the and or", "   ", '"', ":*()!&|", "'; DROP TABLE users; --"])
+def test_malformed_lexical_input_is_safe_and_stopwords_do_not_match(search_stack, text):
+    _, engine, _, workspace = search_stack
+    with Session(engine) as db:
+        user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace))
+        assert lexical_passages(db, user_id, workspace, text, unit(0)) == []
+
+
+def test_selection_and_deletion_during_reranking_cannot_leak_stale_passages(search_stack):
+    client, engine, delivery, workspace = search_stack
+    selected = ready_source(engine, workspace, ["ETag exact technical evidence."])
+    other = ready_source(engine, workspace, ["ETag evidence from an unselected document."])
+    indexing.reconcile(engine, delivery)
+    for source in [selected, other]:
+        indexing.process(engine, Encoder(), source, 1)
+    with Session(engine) as db:
+        user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace))
+        found = candidates(db, user_id, workspace, "ETag", unit(0), [selected])
+    assert {item.source_id for item in found.items} == {selected}
+    response = query(client, workspace, query="ETag", source_ids=[str(selected)])
+    assert {item["source_id"] for item in response.json()["items"]} == {str(selected)}
+    assert response.headers["X-Atlas-Retrieval"] == "hybrid"
+    assert response.headers["X-Atlas-Rerank"] == "not_configured"
+
+    class DeleteDuringScore:
+        def score(self, query, texts):
+            assert texts == ["ETag exact technical evidence."]
+            with Session(engine) as db, db.begin():
+                db.execute(delete(Source).where(Source.id == selected))
+            return [1.0]
+
+    client.app.state.reranker = DeleteDuringScore()
+    response = query(client, workspace, query="ETag", source_ids=[str(selected)])
+    assert response.status_code == 200 and response.json()["items"] == []
+
+
+def test_session_revoked_during_reranking_is_checked_before_response(search_stack):
+    client, engine, delivery, workspace = search_stack
+    source = ready_source(engine, workspace, ["ETag exact technical evidence."])
+    indexing.reconcile(engine, delivery)
+    indexing.process(engine, Encoder(), source, 1)
+
+    class RevokeDuringScore:
+        def score(self, query, texts):
+            with Session(engine) as db, db.begin():
+                db.execute(delete(Membership).where(Membership.workspace_id == workspace))
+            return [1.0]
+
+    client.app.state.reranker = RevokeDuringScore()
+    assert query(client, workspace, query="ETag").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "question,broad",
+    [
+        ("Identify three genuinely useful or surprising insights from RFC 9110.", True),
+        ("Summarize this document.", True),
+        ("Summarize cache validation.", False),
+        ("Give an overview of If-None-Match.", False),
+        ("Summarize the If-None-Match behavior in RFC 9110.", False),
+        ("Give three insights about cache validation.", False),
+        ("Summarize all uploaded sources.", True),
+        ("Can you summarize these sources?", True),
+        ("What is the X-Insights header used for?", False),
+        ("Why is the safe method definition interesting?", False),
+    ],
+)
+def test_overview_intent_keeps_specific_topics_on_the_retrieval_path(question, broad):
+    assert is_overview(question) is broad
+
+
+def test_expression_index_is_usable_and_tracks_replaced_text_transactionally(search_stack):
+    _, engine, delivery, workspace = search_stack
+    source = ready_source(engine, workspace, ["ETag identifies the old representation."])
+    indexing.reconcile(engine, delivery)
+    indexing.process(engine, Encoder(), source, 1)
+    with Session(engine) as db, db.begin():
+        db.execute(text("SET LOCAL enable_seqscan=off"))
+        plan = "\n".join(
+            db.scalars(
+                text(
+                    "EXPLAIN SELECT id FROM source_chunks WHERE "
+                    "to_tsvector('english'::regconfig,text) @@ "
+                    "websearch_to_tsquery('english', :query)"
+                ),
+                {"query": "ETag"},
+            )
+        )
+        assert "ix_source_chunks_search" in plan
+        chunk = db.scalar(select(SourceChunk).where(SourceChunk.source_id == source))
+        chunk.text = "Cache-Control describes the new representation policy."
+    with Session(engine) as db:
+        user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace))
+        assert lexical_passages(db, user_id, workspace, "ETag", unit(0)) == []
+        assert (
+            lexical_passages(db, user_id, workspace, "Cache-Control", unit(0))[0].source_id
+            == source
+        )
+
+
+def test_adjacent_chat_evidence_is_scored_before_selection_with_real_identity(search_stack):
+    _, engine, delivery, workspace = search_stack
+    texts = [f"Generic observations from record {i}." for i in range(40)]
+    texts[20] = "ETag is the exact search target."
+    texts[21] = "The adjacent passage explains weak comparison in more detail."
+    source = ready_source(engine, workspace, texts)
+    indexing.reconcile(engine, delivery)
+    generation = 1
+    while generation is not None:
+        generation = indexing.process(engine, Encoder(), source, generation)
+    with Session(engine) as db:
+        user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace))
+
+    class PreferNeighbor:
+        def score(self, query, passages):
+            assert len(passages) <= 24
+            assert texts[21] in passages
+            return [2.0 if value == texts[21] else 0.0 for value in passages]
+
+    result = retrieve(engine, user_id, workspace, "ETag", unit(0), PreferNeighbor(), adjacent=True)
+    first = result.items[0]
+    assert first.text == texts[21] and first.source_id == source and first.ordinal == 21
+    assert first.similarity == pytest.approx(0)
+
+
+def test_negative_only_and_stopword_searches_do_not_vote_for_unrelated_indexed_text(search_stack):
+    _, engine, delivery, workspace = search_stack
+    source = ready_source(engine, workspace, ["Completely unrelated evidence."])
+    indexing.reconcile(engine, delivery)
+    indexing.process(engine, Encoder(), source, 1)
+    with Session(engine) as db:
+        user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace))
+        for query in ["-ETag", "the and or"]:
+            assert lexical_passages(db, user_id, workspace, query, unit(0)) == []
+
+
+def test_candidate_channels_share_one_snapshot_during_index_publication(search_stack):
+    client, engine, delivery, workspace = search_stack
+    source = ready_source(engine, workspace, ["ETag transactional indexing evidence."])
+    indexing.reconcile(engine, delivery)
+    indexed = False
+
+    def finish_index(_connection, _cursor, statement, _params, _context, _many):
+        nonlocal indexed
+        if not indexed and "websearch_to_tsquery" in statement:
+            indexed = True
+            indexing.process(engine, Encoder(), source, 1)
+
+    event.listen(engine, "before_cursor_execute", finish_index)
+    try:
+        first = query(client, workspace, query="ETag").json()
+    finally:
+        event.remove(engine, "before_cursor_execute", finish_index)
+    assert indexed and first == {"items": [], "indexed_sources": 0, "incomplete_sources": 1}
+    assert query(client, workspace, query="ETag").json()["indexed_sources"] == 1

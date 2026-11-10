@@ -642,3 +642,20 @@ def test_real_html_quote_failure_is_terminal_before_error_and_retry_preserves_hi
     assert [turn["status"] for turn in history] == ["failed", "complete"]
     assert history[0]["outcome"] == "invalid_citations" and history[0]["answer"] is None
     assert history[0]["citations"] == [] and history[1]["answer"] == retry[-1]["text"]
+
+
+def test_retrieval_database_failure_is_terminal_and_does_not_expose_internal_text(
+    chat, monkeypatch,
+):
+    from sqlalchemy.exc import DBAPIError
+
+    def unavailable(*args, **kwargs):
+        raise DBAPIError('private query', {}, Exception('private database details'))
+
+    monkeypatch.setattr('atlas_api.chat_service.retrieve', unavailable)
+    stream = events(send(chat))
+    assert stream[-1]['type'] == 'error' and stream[-1]['code'] == 'retrieval_unavailable'
+    assert 'private' not in json.dumps(stream)
+    client, _, _, workspace, _, conversation = chat
+    turn = client.get(f'/workspaces/{workspace}/conversations/{conversation}').json()['turns'][-1]
+    assert turn['status'] == 'failed' and turn['answer'] is None and turn['citations'] == []

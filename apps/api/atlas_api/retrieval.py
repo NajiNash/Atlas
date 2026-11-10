@@ -1,8 +1,8 @@
-"""Shared M04 exact retrieval, used by semantic search and grounded chat."""
+"""Shared passage contract and unchanged M04 semantic candidate channel."""
 
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
@@ -24,12 +24,14 @@ class Passage(BaseModel):
     page_number: int | None
     url: str | None
     similarity: float
+    ranking_score: float | None = Field(default=None, exclude=True)
 
 
 class SearchResults(BaseModel):
     items: list[Passage]
     indexed_sources: int
     incomplete_sources: int
+    rerank_status: str = Field(default="not_requested", exclude=True)
 
 
 def rank_passages(

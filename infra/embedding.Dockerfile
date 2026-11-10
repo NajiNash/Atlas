@@ -7,6 +7,7 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
       -r embedding-requirements.lock && useradd --create-home atlas \
       && mkdir /model-cache && chown atlas:atlas /model-cache
 COPY apps/api/atlas_api/__init__.py apps/api/atlas_api/embedding_profile.py ./atlas_api/
+COPY apps/api/atlas_api/rerank_profile.py ./atlas_api/
 COPY apps/api/inference ./inference
 USER atlas
 CMD ["uvicorn", "inference.service:app", "--host", "0.0.0.0", "--port", "8001", "--limit-concurrency", "12", "--no-access-log"]

@@ -32,7 +32,7 @@ def test_frozen_m05_baseline_corpus_and_relevance_labels_have_not_changed():
     path = Path(__file__).parents[1] / "evaluation/retrieval-v1.json"
     raw = path.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == (
-        "68c53695a0225a16ca81d1f3902d0067b564bd01f70759e56df613ebfb240219"
+        "0a3054d2fdb81e57d6a8b7e31cc58b26fd80eea185b000a8ef9207ba1464224f"
     )
     corpus = json.loads(raw)
     assert len(corpus["passages"]) == 37 and len(corpus["queries"]) == 36

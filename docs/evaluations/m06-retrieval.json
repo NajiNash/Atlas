@@ -2,7 +2,7 @@
   "date": "2026-11-10",
   "implementation_commit": "5b2c0aa47c541041fa6847f5a16493e273a6554d",
   "baseline_commit": "bfd96afaa5aeecb062251b4d5d4c62d030a029c3",
-  "corpus_sha256": "68c53695a0225a16ca81d1f3902d0067b564bd01f70759e56df613ebfb240219",
+  "corpus_sha256": "0a3054d2fdb81e57d6a8b7e31cc58b26fd80eea185b000a8ef9207ba1464224f",
   "baseline_before_implementation": {
     "recall_at_5": 0.9848484848484849,
     "mrr": 0.9696969696969697,
@@ -149,6 +149,8 @@
     "One full-RFC gold definition moved from rank 1 to 2; the adjacent retry/logging explanation ranked first. Labels were not changed.",
     "Negative and relevant cross-encoder scores overlap; logits are not calibrated answerability probabilities.",
     "Model and data are English-focused. Timings are finite warm observations, not universal accuracy or latency guarantees.",
-    "Reports contain public or synthetic data only. No original user data was used for destructive tests."
-  ]
+    "Reports contain public or synthetic data only. No original user data was used for destructive tests.",
+    "The original Windows baseline file used CRLF; the committed fixture uses LF. Parsed JSON, passage text and labels are identical."
+  ],
+  "baseline_windows_file_sha256": "68c53695a0225a16ca81d1f3902d0067b564bd01f70759e56df613ebfb240219"
 }

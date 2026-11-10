@@ -192,3 +192,245 @@ Three new browser regressions first reproduced the reported defects: a 1:1 closi
 - Backend pytest in the unchanged Python 3.13 container: **8 passed**. Real PostgreSQL readiness, the database smoke check, and `/health` also passed. The existing Starlette test-adapter deprecation warning remains non-blocking.
 
 The closing CTA's dark focus ring contrasts **14.11:1** against its chartreuse surround. These targeted regression checks do not constitute a complete accessibility certification or verification on every browser engine.
+
+
+## M05 verification — 2026-11-08
+
+The final local pipeline passed both cold and warm complete real-model workflows.
+See [acceptance evidence and the rejected alternatives](m05-rag-chat.md#acceptance-evidence).
+Deterministic CI and real-model quality remain separately identified checks.
+
+- Ruff and the full PostgreSQL/Redis pytest suite: **136 passed**. Coverage includes
+  private ownership, cross-user/workspace rejection, selected-source scope,
+  relevance-map narrowing and rebasing, malformed/unknown identifiers, strict
+  paragraph citations, bounded reference-format repair, outage, timeout, duplicate
+  requests, cancellation, and deletion during selection or generation.
+- A targeted deletion regression also passed after being strengthened to exclude
+  the subsequently deleted passage from generation while retaining it in selector
+  provenance. Deleting it still redacts the stored answer.
+- Frontend component/SSE tests: **27 passed**; ESLint, strict TypeScript and the
+  production build passed.
+- Final full Playwright suite: **24 passed**, serially with all integration flags.
+  These contracts use the labeled provider double with actual PDF extraction,
+  PostgreSQL, Redis/RQ and BGE indexing. They verify durable cancellation, reload,
+  citation inspection, keyboard focus restoration and desktop/mobile layout.
+  Rendered desktop/mobile output was inspected.
+- The final browser run and real M04 PDF indexing, paraphrased page retrieval,
+  service restart and deletion workflow passed with the Ollama container stopped.
+  The normal API, workers, web and optional Ollama service were restored afterward.
+- The unchanged BGE evaluation retained Recall@5 **1.0**, MRR **1.0**, and Top-1
+  **1.0** on 11 labeled queries over 12 synthetic passages (two irrelevant queries).
+- Logical backup restore and reversible migration round trips passed in isolated
+  PostgreSQL. Original rows across nine M04 tables matched exactly after the
+  working upgrade and integration tests; Docker volumes were retained.
+- Real local generation: **8/8 quality cases passed in each of two complete runs**,
+  plus simplified follow-up/history reload, source-deletion redaction, workspace
+  cleanup and both relevance-order probes. The harness returned zero and both
+  reports recorded `contract_passed: true`. Answers were separately reviewed
+  against their actual excerpts. These are finite regression results, not a
+  general factual-reliability score.
+
+Synthetic reports and logs remain under ignored `.tmp/`. No weights, backups,
+private documents, credentials or runtime artifacts are committed. The manual
+real-model GitHub workflow is supplied; execution there is not claimed. Normal
+push/pull-request quality CI uses the explicit provider double. The pre-existing
+Starlette TestClient adapter deprecation warning remains non-blocking.
+
+
+## M05 broad-insight follow-up — 2026-11-09
+
+- Reproduced the exact three-insight request with actual pinned local Qwen. The
+  original profile returned three brief facts under its universal 90-word cap;
+  the request also missed overview routing. Existing topic/page checks did not
+  measure explanation depth. Provider completion was normal; streaming and the
+  bounded reference-format repair did not truncate the response.
+- Audited full RFC 9110 sampling. Metadata, an index fragment, clipped evidence,
+  and PDF-detached normative words were unsuitable for explained insights. The
+  overview-only selector now keeps whole substantive samples and uses more
+  candidate positions. M03 extraction, M04 search, and schema are unchanged.
+- Ruff and the full PostgreSQL/Redis backend suite: **173 passed**. New regressions
+  cover insight routing, distant whole excerpts, history/evidence priority,
+  bounded per-insight generation, structured streaming, fabricated quotation and
+  reference rejection, incomplete multi-insight failure, index fragments, and
+  typical-case qualifiers. The existing Starlette adapter warning remains.
+- Frontend: ESLint, strict TypeScript, **27 component tests**, and production build
+  passed. No frontend source or dependency changes were needed.
+- Unchanged real BGE benchmark: Recall@5 **1.0**, MRR **1.0**, Top-1 **1.0** across
+  11 labeled queries over 12 synthetic passages, plus two irrelevant queries.
+
+- Full public RFC 9110: final real-Qwen profile passed, producing **238 words in
+  three explained insights**, with independent quoted evidence on pages **19,
+  155, and 65**. Generation took **75.65 seconds** in the warm observed run;
+  reference integrity, explanation depth, retained typical-case qualifiers,
+  history reload and own-workspace cleanup passed. The PDF was the unmodified
+  194-page RFC Editor file, SHA-256
+  `60b30efa1048900833d1758440247fe8ac85a3134f2327388dcb24e07d814c89`.
+  Earlier candidates failed depth, coverage or claim/evidence review and were
+  not accepted. “Generally” and “usually” are equivalent qualified paraphrases;
+  an unconditional restatement still fails the focused gate.
+
+- Focused synthetic real-Qwen overview evaluation passed in **58.61 seconds**,
+  with three explained, independently anchored insights covering all substantive
+  fixture pages. Its depth/qualifier/citation negative tests also passed; the final
+  focused pure suite contains **66 passing tests**. Reports contain public or
+  synthetic material only and remain under ignored `.tmp/`.
+
+- The unchanged complete real-Qwen RAG harness passed **8/8 quality cases**, plus
+  simplified follow-up and history reload, both relevance-order probes,
+  source-deletion redaction, and own-workspace cleanup. The final report recorded
+  `contract_passed: true`. Narrow factual prompts and all original expected-page,
+  abstention, contradiction and prompt-injection assertions remain unchanged.
+
+- Full production Playwright suite: **24 passed**, desktop and mobile, with CI’s
+  single-worker configuration, the explicitly labeled provider double, and actual
+  PostgreSQL, Redis, ingestion and BGE services. Real M04 PDF indexing, page
+  retrieval, service restart and deletion also passed with Ollama stopped.
+  No frontend source changes were needed.
+
+- Initial push CI exposed a collection error in the new evaluation test: the
+  `pytest` console entrypoint could not import the repository’s `scripts`
+  namespace, while local `PYTHONPATH=/app` had masked the missing test path.
+  Reproduced with `PYTHONPATH` unset, then declared the project root explicitly in
+  pytest configuration. No runtime code, assertion, timeout or dependency changed
+  in this correction.
+
+## M05 RFC HTML quotations and terminal recovery — 2026-11-09
+
+- Reproduced the reported exact question using normal ingestion of the real RFC
+  Editor HTML, with 491 chunks and SHA-256
+  `d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5`,
+  matching the existing source. Two insights streamed before the third failed
+  exact quotation matching: the model removed a parenthetical/alternative and
+  inserted a period. The existing user's turn was already persisted failed;
+  its raw failed model response was not retained. The offending quote was
+  captured in the isolated public-source reproduction.
+- Final `atlas-grounded-v7`: three consecutive exact-question HTML API runs
+  passed with actual pinned local Qwen3.5 4B, in **51.77, 51.97 and 53.18 s**.
+  Three distinct substantive insights, literal source anchors, depth, qualifiers,
+  ordered streaming events and complete persisted history were verified each time.
+- The production Atlas browser submitted the exact question **twice** against
+  independently ingested real HTML. Both answers saved complete with three
+  verified citations, survived reload and passed the canonical depth/qualifier
+  evaluation. The desktop test passed in 3.7 minutes including ingestion.
+- The unchanged eight-case real-Qwen RAG harness passed, including follow-up,
+  history, both relevance-order probes, source-deletion redaction and cleanup.
+  The synthetic overview passed in **55.66 s**; the complete unmodified 194-page
+  RFC PDF (514 chunks) passed in **70.30 s** with the stricter quality gates.
+- Ruff and the full PostgreSQL/Redis backend suite: **187 passed**. New checks
+  cover extracted HTML boundaries, unchanged parentheticals/negation, unknown
+  anchor rejection, long-document evidence selection, bounded complete prose,
+  failure committed before the error event, reader cancellation and successful
+  retry preserving failed history. No SQLite substitute or working-DB reset.
+- Frontend: ESLint, strict TypeScript, **30 component tests**, and final production
+  build passed. Error/EOF tests include delayed server cancellation and history
+  reconciliation; the client never invents a saved terminal state.
+- Complete production Playwright suite with CI's one worker: **26 passed** on
+  desktop/mobile with real PostgreSQL/Redis/ingestion/BGE and the explicitly
+  labeled generation double. The two opt-in real-Qwen HTML viewport cases are
+  skipped in this fixture suite; the desktop real-Qwen case was run separately
+  as described above. Existing tests/assertions were not disabled or weakened.
+- Real M04 PDF indexing, page retrieval, restart and deletion passed with Ollama
+  stopped. The unchanged offline BGE benchmark passed: Recall@5 **1.0**, MRR
+  **1.0**, Top-1 **1.0**, over 11 labeled queries and two irrelevant probes.
+- All reporting evaluators used their own workspaces and public/synthetic data.
+  Reports/screenshots remain ignored under `.tmp/` or `test-results/`. No schema,
+  dependency, source-extraction or M04 vector-profile changes were required.
+  See [the precise correction and operating commands](m05-rag-chat.md#rfc-html-quotation-and-terminal-state-correction--2026-11-09).
+
+## M05 independent audit fixes — 2026-11-10
+
+Root causes and implementation are described in
+[history lineage and focused quotations](m05-rag-chat.md#independent-audit-corrections-history-lineage-and-focused-quotations).
+Verification used a separate checkout and disposable PostgreSQL/Redis databases.
+The model caches were mounted read-only into separate Qwen/BGE containers.
+Original databases, source volumes and working services were not migrated,
+reset, restarted or deleted. No volumes were deleted.
+
+- Full final PostgreSQL/Redis backend suite: **216 passed**, one existing
+  Starlette test-adapter deprecation warning, in **309.64 s**. Coverage includes
+  the audit reproductions, transitive redaction beyond the history window,
+  deletion during generation/before registration, legacy backfill, migration
+  downgrade/re-upgrade, schema checks, access revocation, partial JSON streaming,
+  invalid quotations and per-sentence evidence selection. Ruff passed.
+- Frontend: **30 component/SSE tests**, ESLint and TypeScript passed. Production
+  **Webpack** build passed. Native Windows Turbopack had the same child-process
+  panic observed during the audit; Linux/default-bundler CI is reported separately.
+- Final production desktop/mobile Playwright suite: **26 passed, 2 skipped** in
+  **2.4 minutes**, using the explicitly labeled provider fixture, real ingestion
+  and BGE, and a separate database/Redis namespace from real-model evaluation.
+  Cancellation, reload, citation inspection, deletion and error recovery passed.
+  The two opt-in real-Qwen viewport cases were not rerun in this fixture suite.
+- Pinned real Qwen RAG harness: **8/8 supported cases**, plus simplified follow-up,
+  history reload, conflicting sources, ambiguous follow-up, prompt injection,
+  reversed relevance probes, deletion redaction and own-workspace cleanup.
+  `contract_passed`, `followup_and_reload`, `deletion_redaction` and
+  `workspace_cleanup` were all true in `.tmp/fix-rag-final.json`.
+- Real-Qwen synthetic overview: **66.14 s**, complete persisted state and all
+  quotation/depth gates passed (`.tmp/fix-overview-final.json`).
+- Normally ingested real RFC 9110 HTML: **two consecutive passes**, **84.77 s**
+  and **64.79 s**, complete persisted state and all quotation/depth gates passed.
+  **491 chunks**, checksum
+  `d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5`
+  (`.tmp/fix-html-final.json`).
+- Complete public RFC 9110 PDF: **84.86 s**, **514 chunks**, complete persisted
+  state and quotation/depth gates passed (`.tmp/fix-pdf-final.json`).
+- Offline real BGE benchmark: Recall@5 **1.0**, MRR **1.0**, Top-1 **1.0**;
+  the extraction code, vector profile and dependencies are unchanged.
+
+Earlier verification attempts exposed a missing isolated recovery coordinator,
+a web readiness endpoint pointing at the original localhost port, and real Qwen
+emitting malformed references/uncited concluding prose. Those setup issues were
+corrected; focused generation now explicitly selects evidence IDs per sentence
+and the server renders those selections. The integrity gates were not relaxed
+and no missing citation/source attribution is inferred. The CI fixture was
+updated to emit the same structured contract while retaining cancellation tests.
+
+Limits: legacy dependency backfill is intentionally conservative and can redact
+more historical descendants than strictly necessary. Literal/format validation
+does not prove semantic entailment. Focused text streams at complete-sentence
+boundaries, and unusual punctuation/quotation conventions can fail closed.
+Live hosted-provider inference and fresh real-Qwen browser viewport runs are not
+claimed. Reports contain only synthetic/public evidence and remain ignored.
+
+## M05 re-audit corrections — 2026-11-10
+
+The re-audit found a guillemet quotation bypass and demonstrated that the first
+0008 could erase an unrelated answer generated after an earlier source was
+already deleted. Both are now regression cases. The corrected 0008 performs no
+chronological dependency union and no answer-nulling backfill. It refuses ambiguous
+legacy lineage before mutation, preserving all table contents on failure. A
+read-only preflight reports unresolved IDs. Reviewed dependency sets, history-free
+roots and the tracked v8 format can upgrade without changing answer text. The
+version 0009 path fences old writers on installations already marked at 0008.
+Content erased by the first 0008 cannot be reconstructed by code; use a reviewed
+pre-upgrade backup rather than guessing or restoring deleted-source content.
+
+Fresh local checks with Docker unavailable:
+
+- **105 context/overview-validator tests passed**, including supported Unicode
+  quotation pairs, fabricated guillemets, unsupported ornamental quotation marks,
+  unmatched delimiters and ordinary apostrophes. Ruff and diff whitespace checks
+  passed.
+- **41 chat/migration tests passed; one native concurrency test skipped** using
+  isolated in-memory PostgreSQL 18.6/PGlite, pgvector 0.8.7, fake Redis and provider
+  doubles. The test-only adapter disables per-connection prepared statement names
+  because PGlite multiplexes one backend. Production database code was not changed
+  for that adapter. These results do not certify native locking semantics.
+- Coverage includes the original transitive deletion and focused quotation
+  reproductions, cancellation, SSE completion/error states, unchanged snapshots
+  of every table after refused upgrades, reviewed legacy upgrades, existing-0008
+  compatibility, root-answer preservation, old-writer rejection and monotonic
+  dependency enforcement.
+- A native PostgreSQL test holds a conflicting chunk-table write lock and requires
+  migration lock timeout/rollback without mutations, then verifies a successful
+  retry after release. Native execution and the complete suite run in GitHub CI;
+  their results are reported separately at delivery.
+- Retained real-Qwen artifacts were revalidated against the updated literal
+  validator: eight RAG cases plus follow-up, synthetic overview, two real RFC HTML
+  runs and the full PDF overview. No fresh model inference is claimed for this
+  correction: Docker and its model services were unavailable, and existing user
+  services were not started or restarted to work around that limitation.
+
+No existing user database, document, volume or working service was modified.
+Only disposable test resources and the implementation checkout were changed.
+See [the upgrade procedure](m05-rag-chat.md#upgrade-an-existing-m05-installation).

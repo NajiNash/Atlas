@@ -1,0 +1,47 @@
+name: Atlas real local RAG
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-rag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ATLAS_TEST_MODEL_CACHE: ${{ github.workspace }}/.tmp/ci-model-cache
+      ATLAS_TEST_OLLAMA_CACHE: ${{ github.workspace }}/.tmp/ci-ollama
+      COMPOSE_FILE: docker-compose.yml:infra/compose.ci.yml:infra/compose.llm-ci.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .tmp/ci-model-cache
+          key: atlas-model-${{ runner.os }}-${{ hashFiles('apps/api/atlas_api/embedding_profile.py', 'infra/embedding-requirements.lock') }}
+      - uses: actions/cache@v4
+        with:
+          path: .tmp/ci-ollama
+          key: atlas-qwen35-4b-d8b0f5e9760c-${{ runner.os }}
+      - name: Start isolated local inference
+        run: |
+          mkdir -p "$ATLAS_TEST_MODEL_CACHE" "$ATLAS_TEST_OLLAMA_CACHE"
+          sudo chown -R 1000:1000 "$ATLAS_TEST_MODEL_CACHE"
+          docker compose --profile llm up --build -d --wait --wait-timeout 300 api worker recovery indexer ollama
+          docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
+      - name: Evaluate real generation and evidence retention
+        run: |
+          docker compose exec -T api python scripts/evaluate_rag.py
+          docker compose exec -T api python scripts/evaluate_overview.py
+          docker compose exec -T api python scripts/evaluate_overview.py --rfc-html --repeats 2
+      - name: Collect public and synthetic evaluation reports
+        if: always()
+        run: |
+          docker compose cp api:/tmp/atlas-m05-evaluation.json .tmp/m05-evaluation.json || true
+          docker compose cp api:/tmp/atlas-m05-overview-evaluation.json .tmp/m05-overview-evaluation.json || true
+          sudo chown -R "$(id -u):$(id -g)" "$ATLAS_TEST_MODEL_CACHE" "$ATLAS_TEST_OLLAMA_CACHE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-rag-evaluation
+          path: .tmp/m05*-evaluation.json
+      - run: docker compose logs --tail 70 api ollama indexer embedding
+        if: failure()

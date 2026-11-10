@@ -4,13 +4,25 @@
 
 Atlas is an AI knowledge and research platform, being built one milestone at a time. Milestone 01 established the visual identity and technical foundation. Milestone 02 adds email/password accounts, server-side sessions, and persistent personal workspaces while preserving the public site, motion, and accessible workspace shell.
 
-Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. AI-generated answers and research agents remain planned. The public workflow is a conceptual preview.
+Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. Milestone 05 adds private research conversations, streamed answers grounded in selected excerpts, and inspectable source references. Optional local Ollama inference uses the pinned Qwen3.5 4B model in non-thinking mode. Research agents remain planned. The public workflow is a conceptual preview.
+
+M05 includes reproducible real-model quality gates alongside deterministic tests.
+Broad insight requests use distinct sampled excerpts and explain each insight’s
+meaning and practical implication with a verified source quotation. The real-model
+regressions cover the full RFC 9110 HTML webpage as well as PDFs; interrupted
+answers reconcile their saved terminal state before retry.
+See [acceptance evidence and operating limits](docs/m05-rag-chat.md#acceptance-evidence).
 
 ## Run on Windows 11
 
 Install Git, VS Code, and Docker Desktop with the WSL2 backend; switch Docker to Linux containers and ensure it is running. In PowerShell, from the repository root:
 
-If upgrading an existing M03 database, complete the [backup and restore verification](docs/m04-semantic-search.md#upgrade-an-existing-m03-database) before the first M04 startup.
+For an existing M04 database, see [M05 migration safety and setup](docs/m05-rag-chat.md#database-preservation) before upgrading. If upgrading an existing M03 database, complete the [backup and restore verification](docs/m04-semantic-search.md#upgrade-an-existing-m03-database) before the first M04 startup.
+
+For an existing M05 installation, follow the [read-only preflight and writer-drain
+upgrade procedure](docs/m05-rag-chat.md#upgrade-an-existing-m05-installation).
+Ambiguous legacy history blocks the upgrade without erasing answers; never
+override that check by resetting the database or removing volumes.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -35,6 +47,15 @@ docker compose down
 ```
 
 The database, Redis, source storage, and model cache volumes persist after `down`. Never remove them to resolve startup or migration failures. Ports 3000, 8000, and 5432 must be available. See [M04 operations and validation](docs/m04-semantic-search.md) for startup, search, and recovery commands.
+
+## Optional M05 research assistant
+
+```powershell
+docker compose --profile llm up --build -d --wait
+docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
+```
+
+The model download is about 3.3 GB; measured inference RAM was about 4.4–5.6 GiB under a 6 GiB cap, plus the existing stack. The tested Docker memory budget was 7.58 GiB on a 16 GB laptop. It uses four CPU threads and a persistent cache, with no exposed inference port. [M05 operations, architecture and evaluation](docs/m05-rag-chat.md) explains source selection, citations, private history, safe failures and hosted configuration. Stopping Ollama leaves M01–M04 available.
 
 ## Native development with hot reload
 

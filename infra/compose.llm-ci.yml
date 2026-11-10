@@ -1,0 +1,4 @@
+services:
+  ollama:
+    volumes:
+      - ${ATLAS_TEST_OLLAMA_CACHE:?Set the Ollama cache directory}:/root/.ollama

@@ -12,7 +12,20 @@ import { SourceLibrary } from "../src/components/source-library";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 const router = { replace };
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+function stubSourceFetch(fetcher: (url: string, options: RequestInit) => Promise<Response>) {
+  vi.stubGlobal("fetch", (url: string, options?: RequestInit) => {
+    if (url.endsWith("/conversations")) return Promise.resolve(json([]));
+    if (url.endsWith("/chat/config")) {
+      return Promise.resolve(json({ provider: "ollama", model: "fixture", available: false }));
+    }
+    return fetcher(url, options ?? {});
+  });
+}
 
 const pdf = {
   id: "source-1",
@@ -60,7 +73,7 @@ it("announces incomplete indexes and renders ranked, escaped search passages", a
       indexed_sources: 1, incomplete_sources: 1,
     }) : json(page([pdf]))),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubSourceFetch( fetcher);
   const { rerender } = render(library());
   const search = within(screen.getByRole("region", { name: "Search by meaning" }));
   fireEvent.change(search.getByRole("searchbox"), { target: { value: " Where is the coast? " } });
@@ -81,7 +94,7 @@ it("announces incomplete indexes and renders ranked, escaped search passages", a
 });
 
 it("sends an expired search session back to login", async () => {
-  vi.stubGlobal("fetch", vi.fn((url: string) =>
+  stubSourceFetch( vi.fn((url: string) =>
     Promise.resolve(url.endsWith("/search") ? json({}, 401) : json(page())),
   ));
   render(library());
@@ -100,7 +113,7 @@ it("uploads the selected PDF without manually setting a multipart boundary", asy
   const fetcher = vi.fn((url: string) =>
     Promise.resolve(url.endsWith("/upload") ? json(pdf, 202) : json(page())),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubSourceFetch( fetcher);
   render(library());
   await screen.findByText("No sources in this workspace yet.");
   fireEvent.change(screen.getByLabelText("Text-based PDF"), {
@@ -126,7 +139,7 @@ it("validates URL schemes and submits a public URL as JSON", async () => {
   const fetcher = vi.fn((url: string) =>
     Promise.resolve(url.endsWith("/url") ? json(pdf, 202) : json(page())),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubSourceFetch( fetcher);
   render(library());
   await screen.findByText("No sources in this workspace yet.");
   const field = screen.getByLabelText("Public webpage");
@@ -158,7 +171,7 @@ it("polls pending sources, stops after readiness, and previews escaped excerpts"
         ]),
       ),
     );
-  vi.stubGlobal("fetch", fetcher);
+  stubSourceFetch( fetcher);
   render(library());
   await act(async () => {});
   expect(screen.getByText("Queued")).toBeVisible();
@@ -179,7 +192,7 @@ it("clears an earlier workspace and keeps member actions read-only", async () =>
       url.includes("workspace-1") ? json(page([pdf])) : json(page()),
     ),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubSourceFetch( fetcher);
   const { rerender } = render(library());
   await screen.findByRole("heading", { name: pdf.title });
   rerender(library("workspace-2", false));
@@ -208,7 +221,7 @@ it("retries a failed source and requires confirmation before deletion", async ()
         : json(page(removed ? [] : [failed])),
     );
   });
-  vi.stubGlobal("fetch", fetcher);
+  stubSourceFetch( fetcher);
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute("open", "");
   };

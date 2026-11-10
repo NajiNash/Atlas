@@ -52,3 +52,25 @@ delivers generation-specific jobs to a dedicated worker, and a separate service
 reconciles due or interrupted attempts and pending deletions. Original PDFs live on
 a private volume. See [M03 ingestion](m03-ingestion.md) for the request flow, state
 machine, and recovery boundaries.
+
+## M05 grounded conversations
+
+The optional LLM adapter sits after shared M04 retrieval; it does not own authorization or persistence. FastAPI claims a private conversation turn in PostgreSQL, selects compatible authorized passages, closes transactions during inference, streams provisional SSE, then validates references and atomically publishes the answer and chunk references. The final transaction rechecks membership and live evidence. Conversation history is private to its creator, with workspace membership required.
+
+Broad overview requests use at most three complete, samples spread across document positions after excluding document scaffolding. Each sample gets one structured insight generation, with a shared aggregate output budget and deadline. The server verifies the quoted anchor against that exact authorized excerpt before emitting the insight; meaning and practical implications remain model-generated interpretations. Focused question retrieval and M04 indexing are unchanged.
+
+A source-chunk deletion trigger clears affected generated answers before citation rows cascade away. Document excerpts are reconstructed from live authorized chunks rather than copied into history. The browser reuses the existing excerpt viewer. See [M05 architecture and limits](m05-rag-chat.md). Autonomous actions remain outside scope.
+
+
+M05 overview quotations are materialized from an authorized, source-scoped anchor
+ID, not model-authored quotation strings. The server prefers intact explanatory
+paragraphs, preserves complete qualifying clauses, and frames the explanation
+using the anchor’s stated certainty. Generated explanation/decision fields are
+bounded within the existing aggregate token budget. The original exact-span
+validator still runs before any insight delta or final citation publication.
+
+A terminal stream error follows a committed failed turn. The research desk
+invalidates its history snapshot on failure as well as success. If transport
+cancellation is still settling, it polls only the identified interrupted turn
+until the server reports a terminal state; it does not mark other ongoing turns
+failed or persist a client-invented completion state.

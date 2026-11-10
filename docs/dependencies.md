@@ -39,3 +39,7 @@ dependency for the private model call. PyTorch and Sentence Transformers are
 installed only in the inference image. `infra/embedding-requirements.lock`
 pins the CPU dependency graph. The model files are pinned separately by
 revision and cached outside Git. No frontend dependency changed.
+
+## M05 optional inference
+
+No new npm or Python runtime dependency is required. The provider adapter reuses httpx. Compose pins Ollama 0.40.15 by image digest; the official Qwen3.5-4B Q4_K_M artifact is pinned by manifest digest and uses Apache 2.0. Atlas sends text only and registers no model tools. The optional service caches weights on a dedicated persistent volume and exposes no host port. See [model identity and controls](m05-rag-chat.md#model-choice-and-configuration), including rejected alternatives and measured memory.

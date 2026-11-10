@@ -1,7 +1,12 @@
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from atlas_api import embedding_models, models, source_models  # noqa: F401 -- register metadata
+from atlas_api import (  # noqa: F401 -- register metadata
+    chat_models,
+    embedding_models,
+    models,
+    source_models,
+)
 from atlas_api.config import get_settings
 from atlas_api.database import Base
 

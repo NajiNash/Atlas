@@ -36,3 +36,25 @@ Trace registration from `auth-form.tsx` through the allowlisted Next.js route ha
 3. Read `0004_semantic_search.py` and trace how cascading source and chunk relationships fence publication after deletion.
 4. Follow a query through `semantic-search.tsx`, the same-origin proxy, and `search_routes.py`. Examine the SQL membership and profile filters before cosine ranking.
 5. Run `inference.evaluate` and compare Recall@5, MRR, and Top-1 accuracy with the scores on unlabeled queries. See [M04 semantic search](m04-semantic-search.md).
+
+## M05 reading path
+
+1. Start at `research-assistant.tsx` and `chat-stream.ts`: distinguish provisional deltas from a committed answer, and trace AbortController through the same-origin proxy.
+2. Follow `chat_routes.py` into `chat_store.py`: session authorization, private ownership, source selection, idempotent request IDs, leases and the global generation claim.
+3. Compare `retrieval.py` with M04's search route. SQL authorization and active-profile filtering happen before ranking.
+4. Read `rag_context.py` for query contextualization, diversity, boilerplate suppression, byte-based token bounds and untrusted JSON evidence. Retrieval finds candidates; it does not establish truth.
+5. Follow `chat_service.py` through preparation, streaming, live access checks, citation validation and atomic publication. No transaction stays open waiting for tokens. Compare the draft prompt with the
+bounded relevance selector with the streamed answer generator. Study how the
+selector can only narrow an authorized map, why broad overviews retain diverse
+samples, and why reference integrity still differs from claim support. Compare this
+with the rejected self-editing approach and its observed anchoring errors.
+6. Compare local NDJSON and hosted SSE in `llm_provider.py`. Examine credentials, model artifact identity, actual usage, response limits and provider cancellation.
+7. Read `0005_rag_chat.py`: foreign keys and deletion triggers enforce retention even outside HTTP handlers.
+8. Run `scripts/evaluate_rag.py` and `scripts/evaluate_overview.py` and inspect the actual answers against their excerpts. Valid reference IDs and claim support are different checks. Prompt injection defenses reduce risk; the absence of tools prevents external actions but cannot guarantee model obedience.
+
+For broad questions, trace the separate per-excerpt JSON generations and verified
+quotation binding. Compare the aggregate output budget with a universal answer
+length cap: a gate that checks topic words and pages can still accept a shallow
+answer. The focused evaluation also checks explanation depth and distinct coverage.
+
+See [M05 decisions and validation](m05-rag-chat.md) for the model comparison, reproducible evaluation and remaining limits.

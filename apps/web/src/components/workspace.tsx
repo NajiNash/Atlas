@@ -82,7 +82,7 @@ export function Workspace({ user }: { user?: CurrentUser }) {
           </button>
         </div>
         <div className="workspace-label mono">
-          PERSONAL WORKSPACES <span>04</span>
+          PERSONAL WORKSPACES <span>05</span>
         </div>
         <nav aria-label="Workspace navigation">
           <Link
@@ -102,8 +102,11 @@ export function Workspace({ user }: { user?: CurrentUser }) {
           >
             <Files size={17} /> Source library
           </a>
+          {user ? <a className="sidebar-link" href="#research-assistant"
+            onClick={() => setOpen(false)}><MessageSquare size={17} />Ask Atlas</a>
+            : <button className="sidebar-link" disabled><MessageSquare size={17} />
+              Ask Atlas<span className="upcoming">SOON</span></button>}
           {[
-            { name: "Ask Atlas", icon: MessageSquare },
             { name: "Research runs", icon: Route },
             { name: "Analytics", icon: ChartNoAxesCombined },
           ].map(({ name, icon: Icon }) => (
@@ -181,8 +184,8 @@ export function Workspace({ user }: { user?: CurrentUser }) {
               <span className="eyebrow">BUILT ONE CHAPTER AT A TIME</span>
               <h3>The map is just beginning.</h3>
               <p>
-                Extract and search passages from your sources. Grounded answers
-                and research workflows are on the horizon.
+                Extract, search and discuss passages from your sources. Inspect
+                the evidence behind each answer.
               </p>
               <Link className="text-link" href="/#approach">
                 Discover the approach <ArrowRight size={15} />
@@ -195,7 +198,7 @@ export function Workspace({ user }: { user?: CurrentUser }) {
           </div>
           <footer className="workspace-footer mono">
             <span>ATLAS / KNOWLEDGE IN CONTEXT</span>
-            <span>SOURCE LIBRARY / 03</span>
+            <span>RESEARCH DESK / 05</span>
           </footer>
         </main>
       </div>

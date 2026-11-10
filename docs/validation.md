@@ -434,3 +434,95 @@ Fresh local checks with Docker unavailable:
 No existing user database, document, volume or working service was modified.
 Only disposable test resources and the implementation checkout were changed.
 See [the upgrade procedure](m05-rag-chat.md#upgrade-an-existing-m05-installation).
+
+## M06 hybrid retrieval and reranking — 2026-11-10
+
+The M05 baseline was measured before runtime ranking changes. A frozen,
+versioned 37-passage/36-query corpus includes exact identifiers, status/error
+codes, paraphrases, numeric near-neighbors, conflicts, noisy references and three
+irrelevant questions. Corpus/labels were not changed to fit the model. Native
+PostgreSQL FTS and actual pinned BGE/cross-encoder inference were compared.
+
+- Mixed corpus: semantic Recall@5 **0.98485**, MRR **0.96970**, nDCG@5 **0.96652**;
+  final reranked values **1.0**, **1.0**, **0.99901**. The separate PDF rendering /
+  M03 extraction round trip retained the same encoded-text checksum and quality.
+- Normally ingested real RFC Editor HTML: **491 chunks**, unchanged SHA-256
+  `d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5`.
+  Across eight labeled questions, semantic MRR/nDCG **0.91667 / 0.90876** became
+  **0.93750 / 0.93516**; Recall@5 remained **1.0**. A ninth question was unanswerable.
+  One gold definition fell from rank one to two behind a useful adjacent
+  explanation. That label and tradeoff remain in the evidence.
+- Final two-pair batching: mixed mean/p95 **0.845 / 1.058 s**, PDF round trip
+  **0.952 / 1.249 s**, full HTML **1.340 / 1.517 s** (all queries included in these
+  latency means). Original semantic-only baseline mean was **42 ms**. These are
+  finite warm CPU observations, not latency guarantees.
+- Maximum-input real probe: **24 candidates**, **500 query characters**,
+  **4,000 characters each**, completed in **2.03 s** under the unchanged four-second
+  client deadline. Initial four-pair cgroup peak was **743 MiB**, close to its
+  768 MiB cap; two-pair batching was selected and re-evaluated. Final observed
+  process high-water RSS was about **513 MiB**. Cgroup and RSS differ for shared
+  library/file-cache pages. CPU cap remains two; only one request is admitted.
+- Full local PostgreSQL/Redis backend suite: **288 passed**, one existing
+  Starlette test-adapter deprecation warning. Tests include source selection,
+  cross-workspace membership, live revocation/deletion, Unicode/input escaping,
+  GIN use and transactional text replacement, snapshot consistency during indexing,
+  fusion identity/dedup/order, cancellation, timeout/busy/error fallback, terminal
+  SSE failure, all M05 lineage/quotation/migration cases and prior milestones.
+  Ruff passed. After the batch reduction, **14 focused service/evaluation tests**
+  passed again. Model-service control tests use explicit doubles; actual inference
+  is covered by the separate reported benchmarks and resource/lifecycle probes.
+- Frontend: **33 component tests**, ESLint, strict TypeScript and production
+  Webpack build passed. Desktop/mobile rendered search screenshots were reviewed.
+  New tests cover stale response cancellation, late-response rejection, retry,
+  honest result metadata and exact source/excerpt navigation with focus return.
+- Full production browser suite: **26 passed, 2 opt-in real-Qwen viewport cases
+  skipped**, with CI's single worker, actual PostgreSQL/Redis/ingestion/BGE/reranker
+  and the explicitly labeled generation fixture. The initial isolated run's two
+  readiness failures came from the build-time public URL still targeting normal
+  port 8000; its saved trace confirms that request. Rebuilt for isolated port 8010
+  and reran the entire suite without changing or delaying the assertion.
+- Live model lifecycle probe passed: real reranking, unavailable-service hybrid
+  fallback, restored reranking, API/embedding/indexer restart, retained chunk/page
+  identities and deletion of only the probe's own PDF. Repeated after batch tuning.
+- The unchanged real BGE benchmark passed Recall@5/MRR/Top-1 **1.0** over 11
+  labeled and two irrelevant queries. BGE revision/profile/dimensions are unchanged.
+- The full real-Qwen M05 harness passed **8/8 cases**, simplified follow-up and
+  reload, conflict/injection/abstention, both reversed relevance probes, deletion
+  redaction and own-workspace cleanup. Synthetic overview passed in **69.52 s**.
+  The exact RFC HTML insight question passed **twice consecutively**, including
+  depth/qualifiers/literal quotations and complete saved state (last **68.24 s**).
+  These generation results establish finite regressions, not universal entailment.
+  The complete eight-case harness and all ancillary checks passed again with the
+  final two-pair reranker; follow-up/reload completed in **43.03 s** and the two
+  relevance-order probes in **11.42 / 12.05 s**.
+
+Preservation rehearsal used a fresh backup and separate restored native
+PostgreSQL database: all **14 application tables / 2,329 rows** retained their
+fingerprints across index creation, downgrade/re-upgrade and a deliberately
+blocked/rolled-back migration. Schema checks and the M05 writer fence passed;
+expression-index creation took **0.378 s**. Backup SHA-256:
+`8dffa189669fec9b081295e4bd18025a3f95472be8f31ec670aac16d5937b129`.
+No original database downgrade, reset or volume deletion was used.
+
+The working database then received the **upgrade only**, with before/after row
+fingerprints checked inside the same transaction. All **14 application tables /
+2,329 rows** were unchanged; preflight remained clear, schema check passed and
+the M05 lineage fence remained installed. The additive upgrade and checks took
+**1.193 s**. An initial wrapper attempt failed at Python import before connecting;
+it was rerun with the correct application import path.
+The normal stack was rebuilt and restarted after stopping owned isolated model
+services. Landing page returned **HTTP 200**, `/ready` reported a connected
+database, the pinned reranker was healthy, and the read-only chat preflight still
+reported no generating or ambiguous legacy turns. Existing volumes were retained.
+
+Corpus evaluations run in uniquely generated owned schemas so stable fixture IDs
+cannot collide with durable cleanup receipts. Live evaluators delete only their
+own workspaces. Model scores did not separate all relevant/irrelevant cases, so
+no arbitrary answerability cutoff was introduced. See the [versioned comparison](evaluations/m06-retrieval.json)
+and [architecture, commands and limits](m06-hybrid-retrieval.md).
+
+Git normalized the corpus JSON file from Windows CRLF to repository-standard LF.
+The frozen-file assertion uses the committed LF hash; parsed JSON, source text
+and relevance labels were checked identical. The comparison report retains the
+original Windows baseline byte hash separately. This prevents a Linux-only
+fingerprint failure without changing the evaluation data or ranking criteria.

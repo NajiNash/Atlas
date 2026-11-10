@@ -43,3 +43,15 @@ revision and cached outside Git. No frontend dependency changed.
 ## M05 optional inference
 
 No new npm or Python runtime dependency is required. The provider adapter reuses httpx. Compose pins Ollama 0.40.15 by image digest; the official Qwen3.5-4B Q4_K_M artifact is pinned by manifest digest and uses Apache 2.0. Atlas sends text only and registers no model tools. The optional service caches weights on a dedicated persistent volume and exposes no host port. See [model identity and controls](m05-rag-chat.md#model-choice-and-configuration), including rejected alternatives and measured memory.
+
+## M06 local reranking
+
+The reranker adds a model artifact, not a new library dependency:
+`cross-encoder/ms-marco-MiniLM-L6-v2`, revision
+`233902d25c440f23af6f7d6e94d2946bac0bee0a`, Apache-2.0
+([model card](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2)). It reuses
+the existing inference lock's PyTorch 2.15.0+cpu, Transformers 5.22.1 and Sentence
+Transformers 6.2.0. Weights use safetensors, local CPU execution and no remote code.
+Model cache persistence reuses the existing volume; the BGE profile and dependency
+lockfiles are unchanged. PostgreSQL FTS/GIN are built-in, so no search database,
+lexical-search package, hosted service or paid reranking API is introduced.

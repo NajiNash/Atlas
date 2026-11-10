@@ -139,6 +139,7 @@ def claim(db: Session, request: Request, workspace_id: UUID, body: ChatInput) ->
         prompt_version=PROMPT_VERSION,
         lease_until=now() + timedelta(seconds=request.app.state.settings.llm_timeout_seconds + 30),
         retrieval_metadata={
+            "lineage_version": 1,
             "source_ids": [str(value) for value in body.source_ids],
             "model_revision": identity.get("revision", identity["model"]),
         },

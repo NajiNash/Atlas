@@ -58,6 +58,42 @@ def test_focused_quotations_and_sentence_citations(answer):
     validate_focused_answer(answer, [excerpt("Validators identify versions.")])
 
 
+@pytest.mark.parametrize("opening,closing", [
+    ("«", "»"), ("‹", "›"), ("„", "“"), ("‚", "‘"), ("「", "」"),
+    ("『", "』"), ("《", "》"), ("〈", "〉"), ("＂", "＂"), ("`", "`"),
+])
+def test_unicode_quotations_require_exact_authorized_text(opening, closing):
+    evidence = [excerpt("Validators identify versions.")]
+    validate_focused_answer(
+        f"The source states {opening}Validators identify versions.{closing} [S1].", evidence
+    )
+    with pytest.raises(GenerationError, match="invalid_citations"):
+        validate_focused_answer(
+            f"The source states {opening}Fabricated lunar cheese.{closing} [S1].", evidence
+        )
+
+
+@pytest.mark.parametrize("answer", [
+    "The source says ❝Fabricated quotation❞ [S1].",
+    "The source says «An unmatched quotation [S1].",
+    "The source says An unmatched quotation» [S1].",
+    "The source says 〝Unsupported quotation〞 [S1].",
+    "The source says ʼUnsupported quotationʼ [S1].",
+])
+def test_unsupported_or_unmatched_unicode_quotations_fail_closed(answer):
+    with pytest.raises(GenerationError, match="invalid_citations"):
+        validate_focused_answer(answer, [excerpt("An unrelated source statement.")])
+
+
+@pytest.mark.parametrize("answer", [
+    "Clients don’t request state changes [S1].",
+    "Clients donʼt request state changes [S1].",
+    "The users’ records remain available [S1].",
+])
+def test_apostrophes_are_not_misclassified_as_unmatched_quotations(answer):
+    validate_focused_answer(answer, [excerpt("A source statement.")])
+
+
 @pytest.mark.parametrize("answer", [
     'The source says "Fabricated literal statement." [S1].',
     'The source says "Validators identify versions." [S2].',

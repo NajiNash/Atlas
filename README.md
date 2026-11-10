@@ -19,6 +19,11 @@ Install Git, VS Code, and Docker Desktop with the WSL2 backend; switch Docker to
 
 For an existing M04 database, see [M05 migration safety and setup](docs/m05-rag-chat.md#database-preservation) before upgrading. If upgrading an existing M03 database, complete the [backup and restore verification](docs/m04-semantic-search.md#upgrade-an-existing-m03-database) before the first M04 startup.
 
+For an existing M05 installation, follow the [read-only preflight and writer-drain
+upgrade procedure](docs/m05-rag-chat.md#upgrade-an-existing-m05-installation).
+Ambiguous legacy history blocks the upgrade without erasing answers; never
+override that check by resetting the database or removing volumes.
+
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up --build

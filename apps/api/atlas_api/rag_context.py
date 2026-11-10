@@ -395,9 +395,12 @@ def validate_focused_answer(answer: str, evidence: list[Passage]) -> None:
         return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text)).strip()
 
     # Accept citations immediately after terminal punctuation as belonging to that sentence.
-    text = re.sub(r'([.!?])\s*((?:\[S[0-9]+\]\s*)+)', r' \2\1 ', answer)
+    text = re.sub(r'([.!?])\s*((?:\[S[0-9]+\]\s*)+)', r' \2\1 ',
+                  unicodedata.normalize("NFKC", answer))
     quotations = list(re.finditer(
-        r'"([^"]+)"|“([^”]+)”|‘(.+?)’(?!\w)|(?<!\w)\x27(.+?)\x27(?!\w)', text, re.S
+        r'"([^"]+)"|“([^”]+)”|‘(.+?)’(?!\w)|(?<!\w)\x27(.+?)\x27(?!\w)|'
+        r'«([^»]+)»|‹([^›]+)›|„([^“]+)“|‚([^‘]+)‘|「([^」]+)」|『([^』]+)』|'
+        r'《([^》]+)》|〈([^〉]+)〉|`([^`]+)`', text, re.S
     ))
     masked = list(text)
     for quote in quotations:
@@ -406,6 +409,15 @@ def validate_focused_answer(answer: str, evidence: list[Passage]) -> None:
     # Unpaired double quotation marks cannot bypass literal verification.
     if any(char in masked for char in '\"“”‘') or re.search(r"(?<!\w)'(?=\w)", masked):
         raise GenerationError("invalid_citations")
+    for index, char in enumerate(masked):
+        # Apostrophes in contractions/possessives are prose, not unmatched quotations.
+        name = unicodedata.name(char, "")
+        if (char == "’" or "APOSTROPHE" in name) and index and masked[index - 1].isalnum():
+            continue
+        if unicodedata.category(char) in {"Pi", "Pf"} or "QUOTATION MARK" in name or (
+            "APOSTROPHE" in name or char in "「」『』《》〈〉`"
+        ):
+            raise GenerationError("invalid_citations")
     # Mask punctuation in common abbreviations; retain offsets for quotation binding.
     masked = re.sub(r'\b(?:e\.g\.|i\.e\.|Mr\.|Mrs\.|Dr\.|vs\.|[A-Z](?:\.[A-Z])+\.)',
                     lambda match: match[0].replace('.', '_'), masked)

@@ -391,3 +391,46 @@ does not prove semantic entailment. Focused text streams at complete-sentence
 boundaries, and unusual punctuation/quotation conventions can fail closed.
 Live hosted-provider inference and fresh real-Qwen browser viewport runs are not
 claimed. Reports contain only synthetic/public evidence and remain ignored.
+
+## M05 re-audit corrections — 2026-11-10
+
+The re-audit found a guillemet quotation bypass and demonstrated that the first
+0008 could erase an unrelated answer generated after an earlier source was
+already deleted. Both are now regression cases. The corrected 0008 performs no
+chronological dependency union and no answer-nulling backfill. It refuses ambiguous
+legacy lineage before mutation, preserving all table contents on failure. A
+read-only preflight reports unresolved IDs. Reviewed dependency sets, history-free
+roots and the tracked v8 format can upgrade without changing answer text. The
+version 0009 path fences old writers on installations already marked at 0008.
+Content erased by the first 0008 cannot be reconstructed by code; use a reviewed
+pre-upgrade backup rather than guessing or restoring deleted-source content.
+
+Fresh local checks with Docker unavailable:
+
+- **105 context/overview-validator tests passed**, including supported Unicode
+  quotation pairs, fabricated guillemets, unsupported ornamental quotation marks,
+  unmatched delimiters and ordinary apostrophes. Ruff and diff whitespace checks
+  passed.
+- **41 chat/migration tests passed; one native concurrency test skipped** using
+  isolated in-memory PostgreSQL 18.6/PGlite, pgvector 0.8.7, fake Redis and provider
+  doubles. The test-only adapter disables per-connection prepared statement names
+  because PGlite multiplexes one backend. Production database code was not changed
+  for that adapter. These results do not certify native locking semantics.
+- Coverage includes the original transitive deletion and focused quotation
+  reproductions, cancellation, SSE completion/error states, unchanged snapshots
+  of every table after refused upgrades, reviewed legacy upgrades, existing-0008
+  compatibility, root-answer preservation, old-writer rejection and monotonic
+  dependency enforcement.
+- A native PostgreSQL test holds a conflicting chunk-table write lock and requires
+  migration lock timeout/rollback without mutations, then verifies a successful
+  retry after release. Native execution and the complete suite run in GitHub CI;
+  their results are reported separately at delivery.
+- Retained real-Qwen artifacts were revalidated against the updated literal
+  validator: eight RAG cases plus follow-up, synthetic overview, two real RFC HTML
+  runs and the full PDF overview. No fresh model inference is claimed for this
+  correction: Docker and its model services were unavailable, and existing user
+  services were not started or restarted to work around that limitation.
+
+No existing user database, document, volume or working service was modified.
+Only disposable test resources and the implementation checkout were changed.
+See [the upgrade procedure](m05-rag-chat.md#upgrade-an-existing-m05-installation).

@@ -292,6 +292,7 @@ def test_busy_generation_and_expired_lease_recovery(chat):
             model="fixture",
             provider="ollama",
             prompt_version="test",
+            retrieval_metadata={"lineage_version": 1},
             lease_until=now() + timedelta(seconds=60),
         )
         db.add(turn)

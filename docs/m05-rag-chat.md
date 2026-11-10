@@ -420,14 +420,28 @@ fails closed. Redaction supplies a terminal timestamp without overwriting an
 existing completion timestamp. Historical answers are still bounded to three;
 their inherited dependency sets are not truncated at that boundary.
 
-Migration `0008_history_dependencies` backfills older turns conservatively from
-all earlier context in the same conversation because exact historical turn IDs
-were never stored. It redacts a complete/generating answer if an inherited chunk
-is already missing. It preserves source documents, vectors, users, workspaces,
-questions and unrelated answers. Downgrade restores the previous trigger body
-and retains compatible dependency metadata; it never resurrects redacted content.
-The backfill can intentionally over-redact legacy descendants. New preparation
-also conservatively retains dependencies of history removed to fit the prompt.
+The corrected, unmerged migration `0008_history_dependencies` never guesses
+legacy dependency sets or nulls historical answers. Exact historical inputs were
+not recorded by older writers, and the deletion timestamp cannot be reconstructed
+from a redacted turn. An unrelated answer generated after an earlier source was
+deleted must not be erased just because it appears later in the conversation.
+The migration therefore refuses ambiguous legacy descendants and missing recorded
+evidence before making any data changes. Existing v8 records carrying
+`direct_context_chunks` identify the transitive tracking introduced in commit
+31577eb; reviewed `lineage_version: 1` records and history-free legacy roots are
+also recognized. The upgrade only marks those known dependency sets; it never
+infers dependencies from chronological proximity. New preparation still retains
+dependencies conservatively if history was removed to fit the prompt.
+
+Migrations 0008/0009 lock source chunks and turns against concurrent writes,
+with a five-second lock wait limit, and refuse in-flight generating turns. A
+database trigger then requires the lineage-aware writer protocol and prevents
+discarding registered dependencies. An older API cannot publish after migration
+or start a new untracked turn. Revision 0009 installs the same fence for databases
+already marked at the first version of 0008, without rewriting answers. It cannot
+recover content erased by that earlier migration; recovery requires a reviewed
+pre-upgrade backup. Downgrade does not resurrect deleted source content or silently
+remove the fence until downgrading below the corrected 0008.
 
 Focused generation returns bounded sentence objects with explicit evidence-ID
 selections, scoped by the provider schema to the authorized narrowed map. The
@@ -437,10 +451,14 @@ validated and streamed incrementally; incomplete JSON is never shown to the user
 Final schema validation and agreement with the provisional sentence sequence are
 required before publication. Empty sentence arrays retain the abstention contract.
 
-Focused generation now verifies explicit straight/curly double and paired single
+Focused generation now verifies explicit straight/curly double and paired single,
+guillemet, low-quote, East Asian quotation and inline-backtick
 quotations against the authorized, narrowed excerpts cited by that sentence,
 using the same NFKC/whitespace normalization as overview anchors. Missing or
 unmatched quotations and uncited prose sentences fail before atomic publication.
+Unsupported Unicode quotation punctuation/quotation-mark characters fail closed,
+including ornamental quotation marks. Apostrophes in contractions and possessives
+remain ordinary prose; compatibility characters are normalized before scanning.
 References after sentence punctuation are accepted; decimal numbers, quotations
 and common abbreviations are handled without splitting their internal periods.
 The versioned v8 prompt explicitly requests one sentence per object and its IDs.
@@ -516,6 +534,35 @@ It uses a separate 185-second budget for chat streams. Other API request budgets
 retain their existing values.
 
 ## Database preservation
+
+### Upgrade an existing M05 installation
+
+Before deploying, retain and verify a pre-upgrade backup using the backup/restore
+procedure below. Build the new images, drain active generations and stop all old
+database writers before upgrading. Do not remove volumes. These are deployment
+instructions, not actions taken against user data by the test suite:
+
+```powershell
+docker compose build migrate api worker recovery indexer web
+docker compose stop web api worker recovery indexer
+docker compose run --rm --no-deps migrate python scripts/check_chat_upgrade.py
+docker compose run --rm --no-deps migrate alembic upgrade head
+docker compose up -d --wait api worker recovery indexer web
+```
+
+The preflight is read-only, exits nonzero for unresolved turns, and prints only
+turn IDs, never answers, questions or source text. It does not authorize deleting
+or editing those turns. If legacy lineage is ambiguous, keep the old database
+and backup intact and review the historical inputs explicitly. Do not set a
+lineage marker merely to bypass the check: a reviewed dependency set must contain
+every source chunk actually supplied, including inherited context. An answer
+known to depend on removed evidence requires an explicit redaction decision.
+There is no automatic destructive fallback or inferred-source repair.
+
+If the preflight or migration fails, the transaction rolls back and existing rows
+remain unchanged; do not start mismatched writers or reset the database. A stale
+generating turn also needs explicit resolution after confirming no writer remains.
+Fresh M04 installations have no legacy chat history and can upgrade normally.
 
 The pre-M05 logical backup was restored into an isolated PostgreSQL instance.
 `0005_rag_chat` adds the schema; `0006_chat_cascade_redaction` and

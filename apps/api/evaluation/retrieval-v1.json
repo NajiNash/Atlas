@@ -1,0 +1,458 @@
+{
+  "version": 1,
+  "provenance": "Synthetic documents plus unmodified public RFC Editor HTML extraction excerpts. RFC 9110 / IETF Trust, https://www.rfc-editor.org/rfc/rfc9110.html. Labels frozen before M06 ranking implementation.",
+  "passages": {
+    "mangroves": {
+      "text": "Mangrove roots dissipate storm surge energy and reduce flood damage to coastal homes.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "shorebirds": {
+      "text": "During low tide, sandpipers feed on marine worms in the exposed estuary mud.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "riverbank": {
+      "text": "Willow roots anchor loose soil along the stream bank and reduce erosion during heavy rainfall.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "banking": {
+      "text": "A credit union holds deposits, pays interest on savings and issues loans to its members.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "batteries": {
+      "text": "Lithium ions move between the anode and cathode as the battery charges and discharges.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "microgrid": {
+      "text": "A neighborhood microgrid can disconnect from the utility grid and supply electricity from rooftop solar and batteries.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "photovoltaics": {
+      "text": "Photovoltaic cells convert sunlight into electricity. The inverter turns direct current into alternating current.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "biology": {
+      "text": "Mitochondria inside cells generate ATP, which stores energy for cellular processes.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "pottery": {
+      "text": "The museum catalog describes glazed pottery and painted ceramic bowls from early settlements.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "orchards": {
+      "text": "Gardeners prune dormant fruit trees in winter to improve light and airflow through the branches.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "ocean": {
+      "text": "Ocean currents carry warm surface water poleward and help regulate regional climates.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "archives": {
+      "text": "The archive preserves correspondence using acid-free folders and a climate-controlled storage room.",
+      "kind": "pdf",
+      "title": "Environmental field guide"
+    },
+    "rfc-168": {
+      "text": "but both had the\nsame Last-Modified time, then at least one of those responses would\nhave a Date value equal to its Last-Modified time.\u00b6\n\n8.8.3. ETag\n\nThe \"ETag\" field in a response provides the current entity tag for\nthe selected representation, as determined at the conclusion of handling\nthe request.\nAn entity tag is an opaque validator for differentiating between\nmultiple representations of the same resource, regardless of whether\nthose multiple representations are due to resource state changes over\ntime, content negotiation resulting in multiple representations being\nvalid at the same time, or both. An entity tag consists of an opaque\nquoted string, possibly prefixed by a weakness indicator.\u00b6\n\nETag = entity-tag\n\nentity-tag = [ weak ] opaque-tag\nweak = %s\"W/\"\nopaque-tag = DQUOTE *etagc DQUOTE\netagc = %x21 / %x23-7E / obs-text\n; VCHAR except double quotes, plus obs-text\n\n\u00b6\n\nAn entity tag can be more reliable for validation than a modification\ndate in situations where it is inconvenient to store modification\ndates, where the one-second resolution of HTTP-date values is not\nsufficient, or where modification dates are not consistently maintained.\u00b6\n\nExamples:\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 168
+    },
+    "rfc-176": {
+      "text": "est method that is recognized and\nimplemented, but not allowed for the target resource, SHOULD respond\nwith the 405 (Method Not Allowed) status code.\u00b6\n\nAdditional methods, outside the scope of this specification, have been\nspecified for use in HTTP. All such methods ought to be registered\nwithin the \"Hypertext Transfer Protocol (HTTP) Method Registry\",\nas described in Section 16.1.\u00b6\n\n9.2. Common Method Properties\n\n9.2.1. Safe Methods\n\nRequest methods are considered \"safe\" if\ntheir defined semantics are essentially read-only; i.e., the client does\nnot request, and does not expect, any state change on the origin server\nas a result of applying a safe method to a target resource. Likewise,\nreasonable use of a safe method is not expected to cause any harm,\nloss of property, or unusual burden on the origin server.\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 176
+    },
+    "rfc-179": {
+      "text": "safe and unsafe methods when\npresenting potential actions to a user, such that the user can be made\naware of an unsafe action before it is requested.\u00b6\n\nWhen a resource is constructed such that parameters within the target URI\nhave the effect of selecting an action, it is the resource\nowner's responsibility to ensure that the action is consistent with the\nrequest method semantics.\nFor example, it is common for Web-based content editing software\nto use actions within query parameters, such as \"page?do=delete\".\nIf the purpose of such a resource is to perform an unsafe action, then\nthe resource owner MUST disable or disallow that action when it is\naccessed using a safe request method. Failure to do so will result in\nunfortunate side effects when automated processes perform a GET on\nevery URI reference for the sake of link maintenance, pre-fetching,\nbuilding a search index, etc.\u00b6\n\n9.2.2. Idempotent Methods",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 179
+    },
+    "rfc-180": {
+      "text": "ocesses perform a GET on\nevery URI reference for the sake of link maintenance, pre-fetching,\nbuilding a search index, etc.\u00b6\n\n9.2.2. Idempotent Methods\n\nA request method is considered \"idempotent\"\nif the intended effect on the server of multiple identical requests with\nthat method is the same as the effect for a single such request.\nOf the request methods defined by this\nspecification, PUT, DELETE, and safe request\nmethods are idempotent.\u00b6\n\nLike the definition of safe, the idempotent property only applies to\nwhat has been requested by the user; a server is free to log each request\nseparately, retain a revision control history, or implement other\nnon-idempotent side effects for each idempotent request.\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 180
+    },
+    "rfc-248": {
+      "text": "Hence, in such a configuration, it will appear as\nif Proxy-Authentication-Info is being forwarded because each proxy will send\nthe same field value.\u00b6\n\nProxy-Authentication-Info can be sent as a trailer field\n(Section 6.5)\nwhen the authentication scheme explicitly allows this.\u00b6\n\n12. Content Negotiation\n\nWhen responses convey content, whether indicating a success or\nan error, the origin server often has different ways of representing that\ninformation; for example, in different formats, languages, or encodings.\nLikewise, different users or user agents might have differing capabilities,\ncharacteristics, or preferences that could influence which representation,\namong those available, would be best to deliver. For this reason, HTTP\nprovides mechanisms for content negotiation.\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 248
+    },
+    "rfc-251": {
+      "text": "representations over time, is\ndetermined entirely by whatever entity or algorithm selects or generates\nthose responses.\u00b6\n\n12.1. Proactive Negotiation\n\nWhen content negotiation preferences are sent by the user agent in a\nrequest to encourage an algorithm located at the server to\nselect the preferred representation, it is called\n\"proactive negotiation\"\n(a.k.a., \"server-driven negotiation\"). Selection is based on\nthe available representations for a response (the dimensions over which it\nmight vary, such as language, content coding, etc.) compared to various\ninformation supplied in the request, including both the explicit\nnegotiation header fields below and implicit\ncharacteristics, such as the client's network address or parts of the\nUser-Agent field.\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 251
+    },
+    "rfc-272": {
+      "text": "lack thereof) as determining factors while choosing\nthe content for this response.\u00b6\n\nA Vary field containing a list of field names has two purposes:\u00b6\n\nTo inform cache recipients that they MUST NOT use this response\nto satisfy a later request unless the later request has the\nsame values for the listed header fields as the original request\n(Section 4.1 of [CACHING]) or reuse of the\nresponse has been validated by the origin server.\nIn other words, Vary expands the cache key\nrequired to match a new request to the stored cache entry.\u00b6\n\nTo inform user agent recipients that this response was subject to\ncontent negotiation (Section 12) and a\ndifferent representation might be sent in a subsequent request if\nother values are provided in the listed header fields\n(proactive negotiation).\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 272
+    },
+    "rfc-275": {
+      "text": "to the target resource.\nSection 13.2 defines when to evaluate preconditions and\ntheir order of precedence when more than one precondition is present.\u00b6\n\nConditional GET requests are the most efficient mechanism for HTTP\ncache updates [CACHING]. Conditionals can also be\napplied to state-changing methods, such as PUT and DELETE, to prevent\nthe \"lost update\" problem: one client accidentally overwriting\nthe work of another client that has been acting in parallel.\u00b6\n\n13.1. Preconditions\n\nPreconditions are usually defined with respect to a state of the target\nresource as a whole (its current value set) or the state as observed in a\npreviously obtained representation (one value in that set). If a resource\nhas multiple current representations, each with its own observable state,\na precondition will assume that the mapping of each request to a\nselected representation (Section 3.2)\nis consistent over time.\nRegardless, if the mapping is inconsistent or the server is unable to\nselect an appropriate representation, then no harm will result when the\nprecondition evaluates to false.\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 275
+    },
+    "rfc-282": {
+      "text": "nces of \"*\") is syntactically\ninvalid (therefore not allowed to be generated) and furthermore is\nunlikely to be interoperable.\u00b6\n\n13.1.2. If-None-Match\n\nThe \"If-None-Match\" header field makes the request method conditional on\na recipient cache or origin server either not having any current\nrepresentation of the target resource, when the field value is \"*\", or\nhaving a selected representation with an entity tag that does not match any\nof those listed in the field value.\u00b6\n\nA recipient MUST use the weak comparison function when comparing\nentity tags for If-None-Match (Section 8.8.3.2),\nsince weak entity tags can be used for cache validation even if there have\nbeen changes to the representation data.\u00b6\n\nIf-None-Match = \"*\" / #entity-tag\n\n\u00b6\n\nExamples:\u00b6\n\nIf-None-Match: \"xyzzy\"\nIf-None-Match: W/\"xyzzy\"\nIf-None-Match: \"xyzzy\", \"r2d2xxxx\", \"c3piozzzz\"\nIf-None-Match: W/\"xyzzy\", W/\"r2d2xxxx\", W/\"c3piozzzz\"\nIf-None-Match: *\n\n\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 282
+    },
+    "rfc-283": {
+      "text": "zy\"\nIf-None-Match: W/\"xyzzy\"\nIf-None-Match: \"xyzzy\", \"r2d2xxxx\", \"c3piozzzz\"\nIf-None-Match: W/\"xyzzy\", W/\"r2d2xxxx\", W/\"c3piozzzz\"\nIf-None-Match: *\n\n\u00b6\n\nIf-None-Match is primarily used in conditional GET requests to enable\nefficient updates of cached information with a minimum amount of\ntransaction overhead. When a client desires to update one or more stored\nresponses that have entity tags, the client SHOULD generate an\nIf-None-Match header field containing a list of those entity tags when\nmaking a GET request; this allows recipient servers to send a\n304 (Not Modified) response to indicate when one of those\nstored responses matches the selected representation.\u00b6\n\nIf-None-Match can also be used with a value of \"*\" to prevent an unsafe\nrequest method (e.g., PUT) from inadvertently modifying an existing\nrepresentation of the target resource when the client believes that\nthe resource does not have a current representation (Section 9.2.1).\nThis is a variation on the \"lost update\" problem that might arise if more\nthan one client attempts to create an initial representation for the target\nresource.\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 283
+    },
+    "rfc-354": {
+      "text": "e ought to contain a short hypertext note with a hyperlink to the\nsame URI reference provided in the Location header field.\u00b6\n\n15.4.5. 304 Not Modified\n\nThe 304 (Not Modified) status code indicates that a\nconditional GET or HEAD request has been\nreceived and would have resulted in a 200 (OK) response\nif it were not for the fact that the condition evaluated to false.\nIn other words, there is no need for the server to transfer a\nrepresentation of the target resource because the request indicates that\nthe client, which made the request conditional, already has a valid\nrepresentation; the server is therefore redirecting the client to make\nuse of that stored representation as if it were the content of a\n200 (OK) response.\u00b6\n\nThe server generating a 304 response MUST generate any of the following\nheader fields that would have been sent in a 200 (OK)\nresponse to the same request:\u00b6\n\nContent-Location, Date, ETag,\nand Vary\u00b6\n\nCache-Control and Expires (see\n[CACHING])\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 354
+    },
+    "rfc-370": {
+      "text": "ranges are satisfiable or because the client has requested\nan excessive number of small or overlapping ranges (a potential denial of\nservice attack).\u00b6\n\nEach range unit defines what is required for its own range sets to be\nsatisfiable. For example, Section 14.1.2 defines what makes\na bytes range set satisfiable.\u00b6\n\nA server that generates a 416 response to a byte-range request SHOULD\ngenerate a Content-Range header field\nspecifying the current length of the selected representation\n(Section 14.4).\u00b6\n\nFor example:\u00b6\n\nHTTP/1.1 416 Range Not Satisfiable\nDate: Fri, 20 Jan 2012 15:41:54 GMT\nContent-Range: bytes */47022\n\n\u00b6\n\n15.5.18. 417 Expectation Failed\n\nThe 417 (Expectation Failed) status code indicates that the\nexpectation given in the request's Expect header field\n(Section 10.1.1) could not be met by at least one of the\ninbound servers.\u00b6\n\n15.5.19. 418 (Unused)\n\n[RFC2324] was an April 1 RFC that lampooned the various ways\nHTTP was abused; one such abuse was the definition of an\napplication-specific 418 status code, which has been deployed as a joke\noften enough for the code to be unusable for any future use.\u00b6",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 370
+    },
+    "rfc-475": {
+      "text": "hias Pigulla,\nMattias Grenfeldt,\nMichael Osipov,\nMike Bishop,\nMike Pennisi,\nMike Taylor,\nMike West,\nMohit Sethi,\nMurray Kucherawy,\nNathaniel J. Smith,\nNicholas Hurley,\nNikita Prokhorov,\nPatrick McManus,\nPiotr Sikora,\nPoul-Henning Kamp,\nRick van Rein,\nRobert Wilton,\nRoberto Polli,\nRoman Danyliw,\nSamuel Williams,\nSemyon Kholodnov,\nSimon Pieters,\nSimon Sch\u00fcppel,\nStefan Eissing,\nTaylor Hunt,\nTodd Greer,\nTommy Pauly,\nVasiliy Faronov,\nVladimir Lashchev,\nWenbo Zhu,\nWilliam A. Rowe Jr.,\nWilly Tarreau,\nXingwei Liu,\nYishuai Li, and\nZaheduzzaman Sarker.\u00b6\n\nIndex\n\n1\n2\n3\n4\n5\nA\nB\nC\nD\nE\nF\nG\nH\nI\nL\nM\nN\nO\nP\nR\nS\nT\nU\nV\nW\nX\u00b6\n\n1\u00b6\n\n100 Continue (status code)\n\nSection 15.2.1\u00b6\n\n100-continue (expect value)\n\nSection 10.1.1\u00b6\n\n101 Switching Protocols (status code)\n\nSection 15.2.2\u00b6\n\n1xx Informational (status code class)\n\nSection 15.2\u00b6\n\n2\u00b6\n\n200 OK (status code)\n\nSection 15.3.1\u00b6\n\n201 Created (status code)\n\nSection 15.3.2\u00b6\n\n202 Accepted (status code)\n\nSection 15.3.3\u00b6\n\n203 Non-Authoritative Information (status code)\n\nSection 15.3.4\u00b6\n\n204 No Content (status code)\n\nSection 15.3.5\u00b6\n\n205 Reset Content (status code)\n\nSection 15.3.6\u00b6\n\n206 Partial Content (status code)\n\nSection 15.3.7\u00b6\n\n2xx Successful (status code class)",
+      "kind": "url",
+      "title": "RFC 9110: HTTP Semantics",
+      "ordinal": 475
+    },
+    "timeout-a": {
+      "text": "Gateway error NX-4179 means the upstream handshake exceeded 80 milliseconds. Retry after 240 milliseconds. Do not reset the database.",
+      "kind": "pdf",
+      "title": "Aster operations"
+    },
+    "timeout-b": {
+      "text": "Gateway error NX-4189 means the upstream handshake exceeded 8 milliseconds. Retry after 24 milliseconds. Do not reset the database.",
+      "kind": "url",
+      "title": "Aster operations"
+    },
+    "timeout-c": {
+      "text": "Gateway error NX-4719 means the upstream handshake exceeded 800 milliseconds. Retry after 2400 milliseconds. Do not reset the database.",
+      "kind": "url",
+      "title": "Aster operations"
+    },
+    "limit-a": {
+      "text": "The Aster API v2 quota is 37 requests per minute. HTTP 429 means the quota has been exceeded. Honor Retry-After.",
+      "kind": "pdf",
+      "title": "Aster operations"
+    },
+    "limit-b": {
+      "text": "The Aster API v1 quota is 73 requests per minute. HTTP 429 means the quota has been exceeded. Honor Retry-After.",
+      "kind": "url",
+      "title": "Aster operations"
+    },
+    "retention-a": {
+      "text": "Policy RETAIN-42 keeps encrypted audit records for 42 days. Legal holds pause deletion until an authorized release.",
+      "kind": "pdf",
+      "title": "Research notes"
+    },
+    "retention-b": {
+      "text": "Policy RETAIN-24 keeps encrypted audit records for 24 days. Legal holds pause deletion until an authorized release.",
+      "kind": "url",
+      "title": "Research notes"
+    },
+    "protocol": {
+      "text": "The QUIC transport carries HTTP/3 streams over UDP. HTTP/2 uses TCP. The ALPN token h3 identifies HTTP/3.",
+      "kind": "url",
+      "title": "Research notes"
+    },
+    "cache-policy": {
+      "text": "Cache-Control: max-age=600 allows reuse for ten minutes. Cache-Control: no-cache requires validation before reuse; no-store prohibits storage.",
+      "kind": "url",
+      "title": "Research notes"
+    },
+    "noise": {
+      "text": "Index: ETag, If-None-Match, 304, Cache-Control, caching, cache validation, content negotiation, HTTP/3. References: see other documents for definitions.",
+      "kind": "url",
+      "title": "Research notes"
+    },
+    "conflict-a": {
+      "text": "The Cedar lab opens at 08:00 on weekdays according to the published 2025 handbook.",
+      "kind": "pdf",
+      "title": "Research notes"
+    },
+    "conflict-b": {
+      "text": "The Cedar lab opens at 09:00 on weekdays according to the published 2026 handbook.",
+      "kind": "url",
+      "title": "Research notes"
+    }
+  },
+  "queries": [
+    {
+      "text": "How do shoreline trees protect settlements from high water?",
+      "relevant": [
+        "mangroves"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "What do wading birds eat when the water recedes?",
+      "relevant": [
+        "shorebirds"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "Which plants keep the edges of waterways from washing away?",
+      "relevant": [
+        "riverbank"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "Where can members put money aside and earn a return?",
+      "relevant": [
+        "banking"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "What moves inside a rechargeable cell when it is plugged in?",
+      "relevant": [
+        "batteries"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "How can a district keep its lights on during a utility outage?",
+      "relevant": [
+        "microgrid"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "Which technologies generate power from sunshine?",
+      "relevant": [
+        "photovoltaics",
+        "microgrid"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "What happens inside a cell to produce energy?",
+      "relevant": [
+        "biology",
+        "batteries",
+        "photovoltaics"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "Where are historical clay vessels described?",
+      "relevant": [
+        "pottery"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "How does heat travel through seawater?",
+      "relevant": [
+        "ocean"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "How can old letters be kept from deteriorating?",
+      "relevant": [
+        "archives"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "Which train connects the airport with the stadium?",
+      "relevant": [],
+      "category": "paraphrase"
+    },
+    {
+      "text": "What is the formula for the area of a triangle?",
+      "relevant": [],
+      "category": "paraphrase"
+    },
+    {
+      "text": "ETag",
+      "relevant": [
+        "rfc-168"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "What does the If-None-Match header field make conditional?",
+      "relevant": [
+        "rfc-282"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "\"If-None-Match\" \"weak comparison\"",
+      "relevant": [
+        "rfc-282"
+      ],
+      "category": "phrase"
+    },
+    {
+      "text": "Why use If-None-Match to update cached information efficiently?",
+      "relevant": [
+        "rfc-283"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "304 Not Modified",
+      "relevant": [
+        "rfc-354",
+        "rfc-283"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "Why can a server omit transferring the representation after a conditional GET?",
+      "relevant": [
+        "rfc-354"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "What distinguishes read-only method semantics from repeating an operation with the same intended effect?",
+      "relevant": [
+        "rfc-176",
+        "rfc-180"
+      ],
+      "category": "precise"
+    },
+    {
+      "text": "What makes a method idempotent even if it logs every request?",
+      "relevant": [
+        "rfc-180"
+      ],
+      "category": "precise"
+    },
+    {
+      "text": "How does proactive content negotiation choose a representation?",
+      "relevant": [
+        "rfc-251"
+      ],
+      "category": "precise"
+    },
+    {
+      "text": "How do conditional requests prevent overwriting another client's work?",
+      "relevant": [
+        "rfc-275"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "text": "What does Vary tell cache recipients about matching request header fields?",
+      "relevant": [
+        "rfc-272"
+      ],
+      "category": "precise"
+    },
+    {
+      "text": "Cache-Control no-cache versus no-store",
+      "relevant": [
+        "cache-policy"
+      ],
+      "category": "precise"
+    },
+    {
+      "text": "HTTP/3 transport",
+      "relevant": [
+        "protocol"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "NX-4179 retry delay",
+      "relevant": [
+        "timeout-a"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "NX-4189 retry delay",
+      "relevant": [
+        "timeout-b"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "NX-4719 handshake timeout",
+      "relevant": [
+        "timeout-c"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "Aster API v2 quota",
+      "relevant": [
+        "limit-a"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "Aster API v1 quota",
+      "relevant": [
+        "limit-b"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "\"RETAIN-42\" \"legal holds\"",
+      "relevant": [
+        "retention-a"
+      ],
+      "category": "phrase"
+    },
+    {
+      "text": "How long does RETAIN-24 keep audit records?",
+      "relevant": [
+        "retention-b"
+      ],
+      "category": "technical"
+    },
+    {
+      "text": "What time does the Cedar lab open?",
+      "relevant": [
+        "conflict-a",
+        "conflict-b"
+      ],
+      "category": "conflict"
+    },
+    {
+      "text": "The handbook mentions an opening time. Which time applies in the 2026 handbook?",
+      "relevant": [
+        "conflict-b"
+      ],
+      "category": "followup"
+    },
+    {
+      "text": "What is the launch window for a spacecraft to Neptune?",
+      "relevant": [],
+      "category": "irrelevant"
+    }
+  ]
+}

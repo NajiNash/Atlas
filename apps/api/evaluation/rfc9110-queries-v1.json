@@ -1,0 +1,16 @@
+{
+  "source_url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+  "source_checksum": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5",
+  "description": "Passage-relevance labels for the unchanged 491-chunk RFC Editor HTML extraction. Relevant ordinals identify explanatory sections, not index mentions. Frozen before full-document M06 evaluation.",
+  "queries": [
+    {"text": "ETag", "relevant": [168, 169], "category": "identifier"},
+    {"text": "What is the purpose of If-None-Match in cache validation?", "relevant": [282, 283], "category": "precise"},
+    {"text": "304 Not Modified", "relevant": [354], "category": "status"},
+    {"text": "What does it mean for an HTTP method to be safe?", "relevant": [176, 177], "category": "definition"},
+    {"text": "What makes a method idempotent even if each request is logged?", "relevant": [180], "category": "precise"},
+    {"text": "How does proactive content negotiation select a representation?", "relevant": [251, 252], "category": "paraphrase"},
+    {"text": "How do conditional requests prevent lost updates?", "relevant": [275], "category": "precise"},
+    {"text": "\"If-None-Match\" \"weak comparison\"", "relevant": [282], "category": "phrase"},
+    {"text": "How do astronauts grow tomatoes on Neptune?", "relevant": [], "category": "unanswerable"}
+  ]
+}

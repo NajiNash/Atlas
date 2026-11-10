@@ -336,3 +336,58 @@ Starlette TestClient adapter deprecation warning remains non-blocking.
   Reports/screenshots remain ignored under `.tmp/` or `test-results/`. No schema,
   dependency, source-extraction or M04 vector-profile changes were required.
   See [the precise correction and operating commands](m05-rag-chat.md#rfc-html-quotation-and-terminal-state-correction--2026-11-09).
+
+## M05 independent audit fixes — 2026-11-10
+
+Root causes and implementation are described in
+[history lineage and focused quotations](m05-rag-chat.md#independent-audit-corrections-history-lineage-and-focused-quotations).
+Verification used a separate checkout and disposable PostgreSQL/Redis databases.
+The model caches were mounted read-only into separate Qwen/BGE containers.
+Original databases, source volumes and working services were not migrated,
+reset, restarted or deleted. No volumes were deleted.
+
+- Full final PostgreSQL/Redis backend suite: **216 passed**, one existing
+  Starlette test-adapter deprecation warning, in **309.64 s**. Coverage includes
+  the audit reproductions, transitive redaction beyond the history window,
+  deletion during generation/before registration, legacy backfill, migration
+  downgrade/re-upgrade, schema checks, access revocation, partial JSON streaming,
+  invalid quotations and per-sentence evidence selection. Ruff passed.
+- Frontend: **30 component/SSE tests**, ESLint and TypeScript passed. Production
+  **Webpack** build passed. Native Windows Turbopack had the same child-process
+  panic observed during the audit; Linux/default-bundler CI is reported separately.
+- Final production desktop/mobile Playwright suite: **26 passed, 2 skipped** in
+  **2.4 minutes**, using the explicitly labeled provider fixture, real ingestion
+  and BGE, and a separate database/Redis namespace from real-model evaluation.
+  Cancellation, reload, citation inspection, deletion and error recovery passed.
+  The two opt-in real-Qwen viewport cases were not rerun in this fixture suite.
+- Pinned real Qwen RAG harness: **8/8 supported cases**, plus simplified follow-up,
+  history reload, conflicting sources, ambiguous follow-up, prompt injection,
+  reversed relevance probes, deletion redaction and own-workspace cleanup.
+  `contract_passed`, `followup_and_reload`, `deletion_redaction` and
+  `workspace_cleanup` were all true in `.tmp/fix-rag-final.json`.
+- Real-Qwen synthetic overview: **66.14 s**, complete persisted state and all
+  quotation/depth gates passed (`.tmp/fix-overview-final.json`).
+- Normally ingested real RFC 9110 HTML: **two consecutive passes**, **84.77 s**
+  and **64.79 s**, complete persisted state and all quotation/depth gates passed.
+  **491 chunks**, checksum
+  `d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5`
+  (`.tmp/fix-html-final.json`).
+- Complete public RFC 9110 PDF: **84.86 s**, **514 chunks**, complete persisted
+  state and quotation/depth gates passed (`.tmp/fix-pdf-final.json`).
+- Offline real BGE benchmark: Recall@5 **1.0**, MRR **1.0**, Top-1 **1.0**;
+  the extraction code, vector profile and dependencies are unchanged.
+
+Earlier verification attempts exposed a missing isolated recovery coordinator,
+a web readiness endpoint pointing at the original localhost port, and real Qwen
+emitting malformed references/uncited concluding prose. Those setup issues were
+corrected; focused generation now explicitly selects evidence IDs per sentence
+and the server renders those selections. The integrity gates were not relaxed
+and no missing citation/source attribution is inferred. The CI fixture was
+updated to emit the same structured contract while retaining cancellation tests.
+
+Limits: legacy dependency backfill is intentionally conservative and can redact
+more historical descendants than strictly necessary. Literal/format validation
+does not prove semantic entailment. Focused text streams at complete-sentence
+boundaries, and unusual punctuation/quotation conventions can fail closed.
+Live hosted-provider inference and fresh real-Qwen browser viewport runs are not
+claimed. Reports contain only synthetic/public evidence and remain ignored.

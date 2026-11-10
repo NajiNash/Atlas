@@ -50,9 +50,10 @@ No expected-page, abstention or faithfulness assertion was relaxed, and the tota
 150-second deadline was retained.
 
 A comparison also exposed explicit `Source S1` mentions without brackets. The
-backend now canonicalizes that narrow reference spelling only when the label
-exists in the current authorized map. Unknown IDs, missing references and short
-uncited paragraphs still fail; no factual text or source attribution is invented.
+earlier repair canonicalized that spelling only for authorized labels. The audit
+correction below supersedes that production path with structured sentence-level
+ID selections and server-rendered references; the narrow canonicalizer remains
+covered as a utility. No source attribution is inferred.
 
 ## Broad-insight correction — 2026-11-09
 
@@ -90,7 +91,7 @@ All insight calls share the existing 150-second request deadline, global lease,
 and 640-token aggregate output ceiling (213 per insight when there are three).
 Context remains 8,192 tokens. No timeout, model size, concurrency, or inference
 memory limit was raised. Structured insight deltas are emitted after each insight’s
-quotation is verified; focused answers retain token streaming. If a later insight
+quotation is verified; focused answers stream validated sentences. If a later insight
 fails, no partial answer is published as complete. The normal live authorization,
 source-deletion, disconnect, citation-map, and final publication checks remain.
 
@@ -363,8 +364,8 @@ a trusted system role. Atlas supplies no execution, network, filesystem or
 database tools to the model.
 
 References use `[S1]`, `[S2]`, and so on. The server creates this map from the
-selected chunks and validates every returned identifier. Every answer paragraph,
-including short ones, must contain a valid reference. An invalid reference set ends with a clear
+selected chunks and validates every returned identifier. Every focused sentence
+and overview paragraph must contain a valid reference. An invalid reference set ends with a clear
 failure and cannot be stored as a successful answer. A model abstention becomes
 a canonical insufficient-evidence response. Empty libraries, incomplete indexes,
 unavailable models and context limits have distinct outcomes.
@@ -398,6 +399,65 @@ is not an independent fact checker and does not establish general factual reliab
 It can omit useful passages or retain irrelevant ones. Grammar suppression can omit technical syntax, and sampled overviews can miss material in large sources.
 
 ## Persistence and retention
+
+### Independent audit corrections: history lineage and focused quotations
+
+The independent audit reproduced two separate gaps. `context_chunks` previously
+contained only the current retrieval candidates, even though generation also read
+up to three historical answers. A later answer could therefore retain deleted
+source content copied through history. Focused generation also checked reference
+IDs and paragraphs without checking literal quotations or each prose sentence.
+
+`context_chunks` now durably contains the union of direct retrieval chunks and
+the transitive dependencies of every historical answer supplied to preparation.
+`direct_context_chunks` separately records the current candidate set, while
+`answer_context_chunks` continues to record the narrowed generation evidence.
+Dependencies are registered before inference under source locks. The existing
+indexed deletion trigger can therefore invalidate a generating turn as well as
+all completed descendants. Publication locks and revalidates every inherited
+and direct dependency, so deletion before registration or before publication
+fails closed. Redaction supplies a terminal timestamp without overwriting an
+existing completion timestamp. Historical answers are still bounded to three;
+their inherited dependency sets are not truncated at that boundary.
+
+Migration `0008_history_dependencies` backfills older turns conservatively from
+all earlier context in the same conversation because exact historical turn IDs
+were never stored. It redacts a complete/generating answer if an inherited chunk
+is already missing. It preserves source documents, vectors, users, workspaces,
+questions and unrelated answers. Downgrade restores the previous trigger body
+and retains compatible dependency metadata; it never resurrects redacted content.
+The backfill can intentionally over-redact legacy descendants. New preparation
+also conservatively retains dependencies of history removed to fit the prompt.
+
+Focused generation returns bounded sentence objects with explicit evidence-ID
+selections, scoped by the provider schema to the authorized narrowed map. The
+server renders those selected references, rather than guessing missing citations
+or asking the model to repair its own prose. Complete sentence objects are
+validated and streamed incrementally; incomplete JSON is never shown to the user.
+Final schema validation and agreement with the provisional sentence sequence are
+required before publication. Empty sentence arrays retain the abstention contract.
+
+Focused generation now verifies explicit straight/curly double and paired single
+quotations against the authorized, narrowed excerpts cited by that sentence,
+using the same NFKC/whitespace normalization as overview anchors. Missing or
+unmatched quotations and uncited prose sentences fail before atomic publication.
+References after sentence punctuation are accepted; decimal numbers, quotations
+and common abbreviations are handled without splitting their internal periods.
+The versioned v8 prompt explicitly requests one sentence per object and its IDs.
+No source IDs or missing references are inferred to repair a rejected answer.
+
+This is a conservative formatting/literal validator, not a general natural-language
+parser or semantic fact checker. Unusual abbreviations/quotation conventions can
+be rejected. Valid references and exact quotations do not establish that a
+paraphrase or interpretation follows from the evidence. Focused deltas remain
+provisional until validation; a failed answer is cleared and never saved as a
+complete answer. User-authored questions remain intact, including any text the
+user independently copied into a question.
+
+Regression cases live in `tests/test_chat_integrity.py` and
+`tests/test_rag_context.py`: the audit's fabricated-quotation/uncited-sentence
+examples, transitive deletion beyond the history window, deletion during
+generation and before registration, legacy backfill, and live access revocation.
 
 ```mermaid
 erDiagram

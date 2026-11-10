@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -49,6 +50,7 @@ class ScriptedProvider:
         self.output_budgets.append(output_tokens)
         answer = self.answer
         payload = json.loads(messages[-1]["content"])
+        selecting = schema is not None and "evidence_ids" in schema.get("properties", {})
         if payload.get("coverage") == "sampled excerpts":
             quote_id = next(iter(payload["QUOTATIONS"]), "")
             answer = json.dumps({
@@ -56,7 +58,7 @@ class ScriptedProvider:
                 "meaning": "This is a source fact.",
                 "implication": "This could help a reader inspect the cited passage.",
             })
-        elif schema is not None:
+        elif selecting:
             answer = json.dumps(
                 {
                     "evidence_ids": self.selection_ids
@@ -64,16 +66,25 @@ class ScriptedProvider:
                     else [item["id"] for item in payload["EVIDENCE"]],
                 }
             )
+        else:
+            labels = re.findall(r"\[S([0-9]+)\]|Source S([0-9]+)", answer)
+            if answer.startswith("INSUFFICIENT_EVIDENCE"):
+                answer = json.dumps({"sentences": []})
+            else:
+                text = re.sub(r"\[S[0-9]+\]", "", answer).strip()
+                text = re.sub(r"Source S[0-9]+", "Source", text)
+                answer = json.dumps({"sentences": [{"text": text,
+                    "evidence_ids": [f"S{a or b}" for a, b in labels]}]})
         for part in (answer[:20], answer[20:]):
             result.text += part
             yield part
-            if self.after_selection and schema is not None:
+            if self.after_selection and selecting:
                 callback, self.after_selection = self.after_selection, None
                 callback()
-            if self.after_delta and schema is None:
+            if self.after_delta and not selecting:
                 callback, self.after_delta = self.after_delta, None
                 callback()
-            if self.error == "interrupted" and schema is None:
+            if self.error == "interrupted" and not selecting:
                 raise GenerationError("stream_interrupted")
 
 
@@ -177,12 +188,12 @@ def test_failures_do_not_persist_success(chat, failure, code):
     assert turn["status"] == "failed" and turn["answer"] is None and turn["citations"] == []
 
 
-def test_explicit_source_mention_is_canonical_in_events_and_history(chat):
+def test_explicit_source_selection_is_rendered_in_events_and_history(chat):
     client, _, provider, workspace, _, conversation = chat
     provider.answer = "Source S1 explains how validators allow cache reuse."
     stream = events(send(chat))
     assert stream[-1]["type"] == "done"
-    assert stream[-1]["text"] == "Source [S1] explains how validators allow cache reuse."
+    assert stream[-1]["text"] == "Source explains how validators allow cache reuse [S1]."
     assert next(item for item in stream if item["type"] == "citations")["citations"][0][
         "label"
     ] == "S1"
@@ -464,7 +475,7 @@ def test_three_insight_request_retains_three_distant_substantive_passages(chat):
     ])
     indexing.reconcile(engine, client.app.state.source_queue)
     indexing.process(engine, client.app.state.embedding_provider, source, 1)
-    provider.answer = "Earlier conversational wording. " * 12 + "[S1]"
+    provider.answer = ("Earlier conversational wording " * 12).strip() + " [S1]."
     for index in range(3):
         assert events(send(
             chat, source_ids=[str(source)], question=f"Earlier research question {index}?"

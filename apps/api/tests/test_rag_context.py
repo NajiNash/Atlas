@@ -11,6 +11,8 @@ from atlas_api.rag_context import (
     build_prompt,
     canonicalize_references,
     contextual_query,
+    focused_schema,
+    focused_sentences,
     overview_anchor,
     overview_messages,
     overview_quote_choices,
@@ -21,6 +23,7 @@ from atlas_api.rag_context import (
     select_context,
     selection_prompt,
     validate_answer,
+    validate_focused_answer,
     validate_overview_anchors,
 )
 from atlas_api.retrieval import Passage
@@ -40,6 +43,66 @@ def excerpt(text, *, source=None, score=0.7):
         url=None,
         similarity=score,
     )
+
+
+@pytest.mark.parametrize("answer", [
+    'The source says "Validators identify versions." [S1].',
+    'The source says “Validators identify versions.” [S1].',
+    "The source calls them 'versions' [S1].",
+    'Validators identify versions [S1]. They help caches [S1].',
+    'Validators identify versions. [S1] They help caches. [S1]',
+    'Source [S1] describes validators, e.g. version identifiers.',
+    'The source says "Validators\nidentify versions." [S1].',
+])
+def test_focused_quotations_and_sentence_citations(answer):
+    validate_focused_answer(answer, [excerpt("Validators identify versions.")])
+
+
+@pytest.mark.parametrize("answer", [
+    'The source says "Fabricated literal statement." [S1].',
+    'The source says "Validators identify versions." [S2].',
+    'Uncited assertion. A cited assertion [S1].',
+    'Uncited assertion. another cited assertion [S1].',
+    'ادعاء غير موثق. A cited assertion [S1].',
+    'The source says “Unclosed quotation [S1].',
+    "The source says 'Unclosed quotation [S1].",
+])
+def test_focused_integrity_rejects_fabrication_and_uncited_sentences(answer):
+    with pytest.raises(GenerationError, match="invalid_citations"):
+        validate_focused_answer(answer, [excerpt("Validators identify versions."),
+                                           excerpt("Other authorized evidence.")])
+
+
+def test_focused_json_streams_only_complete_validated_sentences():
+    evidence = [excerpt("Validators identify versions.")]
+    first = {"text": 'The source says "Validators identify versions.".', "evidence_ids": ["S1"]}
+    second = {"text": "This describes version identity.", "evidence_ids": ["S1"]}
+    prefix = '{"sentences": [' + json.dumps(first)
+    assert focused_sentences(prefix[:-1], evidence, partial=True) == []
+    rendered = focused_sentences(prefix + ",", evidence, partial=True)
+    assert len(rendered) == 1 and "[S1]" in rendered[0]
+    complete = json.dumps({"sentences": [first, second]})
+    assert focused_sentences(complete, evidence, partial=True) == focused_sentences(
+        complete, evidence
+    )
+    assert focused_sentences('{"sentences": []}', evidence) == []
+    assert focused_schema(1)["$defs"]["FocusedSentence"]["properties"]["evidence_ids"][
+        "items"
+    ]["enum"] == ["S1"]
+
+
+@pytest.mark.parametrize("sentence", [
+    {"text": "An uncited first sentence. A second sentence.", "evidence_ids": ["S1"]},
+    {"text": 'The source says "Fabricated quotation.".', "evidence_ids": ["S1"]},
+    {"text": "A claim.", "evidence_ids": ["S999"]},
+    {"text": "A claim [S1].", "evidence_ids": ["S1"]},
+    {"text": "Source S999 asserts a claim.", "evidence_ids": ["S1"]},
+    {"text": "A claim.", "evidence_ids": []},
+])
+def test_focused_sentence_objects_fail_closed(sentence):
+    with pytest.raises(GenerationError, match="invalid_citations"):
+        focused_sentences(json.dumps({"sentences": [sentence]}),
+                          [excerpt("Validators identify versions.")])
 
 
 def test_selection_suppresses_boilerplate_duplicates_and_diversifies():

@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 from uuid import UUID
 
@@ -25,8 +25,9 @@ from atlas_api.models import Membership, now
 from atlas_api.rag_context import (
     OVERVIEW,
     build_prompt,
-    canonicalize_references,
     contextual_query,
+    focused_schema,
+    focused_sentences,
     overview_messages,
     overview_passages,
     overview_schema,
@@ -69,6 +70,7 @@ class Prepared:
     incomplete: int
     abstention: str | None
     answer_evidence: list[Passage] | None = None
+    dependency_chunks: set[UUID] = field(default_factory=set)
 
 
 def check_live(
@@ -81,6 +83,8 @@ def check_live(
     with Session(request.app.state.engine) as db:
         owned(db, request, workspace_id, body.conversation_id)
         turn = db.get(ChatTurn, turn_id)
+        if turn and turn.outcome == "evidence_removed":
+            raise GenerationError("evidence_removed")
         if not turn or turn.status != "generating" or turn.lease_until <= now():
             raise GenerationError("stream_interrupted")
         if evidence_sources:
@@ -107,12 +111,16 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
             .limit(3)
         ).all()
         history = []
+        inherited: set[UUID] = set()
         for turn in reversed(previous):
             view = turn_view(db, turn, conversation)
             if view.status == "complete":
                 history.append(
                     {"question": turn.question[:180], "answer": (view.answer or "")[:200]}
                 )
+                inherited.update(UUID(value) for value in turn.retrieval_metadata.get(
+                    "context_chunks", []
+                ))
         previous_question = history[-1]["question"] if history else None
         query = contextual_query(body.question, previous_question)
         user_id = conversation.user_id
@@ -203,7 +211,35 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
                 evidence.pop()
     if not evidence:
         raise GenerationError("context_limit")
-    return Prepared(evidence, messages, overview, total - complete, None)
+    dependencies = inherited | {item.chunk_id for item in evidence}
+    # Persist before inference so deletion also fences an in-flight dependent turn.
+    with Session(request.app.state.engine) as db, db.begin():
+        owned(db, request, workspace_id, body.conversation_id)
+        lock_dependencies(db, workspace_id, dependencies)
+        turn = db.get(ChatTurn, turn_id, with_for_update=True)
+        if not turn or turn.status != "generating":
+            raise GenerationError("evidence_removed")
+        turn.retrieval_metadata = {
+            **turn.retrieval_metadata,
+            "context_chunks": sorted(map(str, dependencies)),
+        }
+    return Prepared(evidence, messages, overview, total - complete, None,
+                    dependency_chunks=dependencies)
+
+
+def lock_dependencies(db: Session, workspace_id: UUID, chunks: set[UUID]) -> None:
+    """Lock every direct/inherited source against deletion, then check live chunks."""
+    if not chunks:
+        return
+    sources = select(SourceChunk.source_id).where(SourceChunk.id.in_(chunks))
+    db.scalars(select(Source).where(
+        Source.id.in_(sources), Source.workspace_id == workspace_id, Source.status == "ready",
+    ).order_by(Source.id).with_for_update(read=True, key_share=True)).all()
+    count = db.scalar(select(func.count()).select_from(SourceChunk).join(Source).where(
+        SourceChunk.id.in_(chunks), Source.workspace_id == workspace_id, Source.status == "ready",
+    ))
+    if count != len(chunks):
+        raise GenerationError("evidence_removed")
 
 
 def fail(request: Request, turn_id: UUID, code: str, status: str) -> None:
@@ -227,6 +263,7 @@ def publish(
 ) -> list[CitationView]:
     with Session(request.app.state.engine) as db, db.begin():
         conversation = owned(db, request, workspace_id, body.conversation_id, lock=True)
+        lock_dependencies(db, workspace_id, prepared.dependency_chunks)
         turn = db.get(ChatTurn, turn_id, with_for_update=True)
         if not turn or turn.status != "generating" or turn.lease_until <= now():
             raise GenerationError("stream_interrupted")
@@ -282,7 +319,8 @@ def publish(
             **turn.retrieval_metadata,
             "overview": prepared.overview,
             "incomplete_sources": prepared.incomplete,
-            "context_chunks": [str(item.chunk_id) for item in prepared.evidence],
+            "context_chunks": sorted(map(str, prepared.dependency_chunks)),
+            "direct_context_chunks": [str(item.chunk_id) for item in prepared.evidence],
             "answer_context_chunks": [
                 str(item.chunk_id)
                 for item in (
@@ -379,6 +417,9 @@ async def events(
                 for number, messages in enumerate(plans, 1):
                     piece = Generation()
                     visible_chars = 0
+                    visible_sentences: list[str] = []
+                    evidence = (prepared.evidence if prepared.answer_evidence is None
+                                else prepared.answer_evidence)
                     prefix = (("\n\n" if result.text else "") + f"{number}. ") if (
                         prepared.overview
                     ) else ""
@@ -389,7 +430,7 @@ async def events(
                         ),
                     } if (
                         prepared.overview
-                    ) else {}
+                    ) else {"schema": focused_schema(len(evidence))}
                     async with aclosing(
                         request.app.state.llm.stream(messages, piece, **options)
                     ) as upstream:
@@ -404,18 +445,23 @@ async def events(
                                 last_check = monotonic()
                             if len(result.text) + len(prefix) + len(piece.text) > MAX_ANSWER_CHARS:
                                 raise GenerationError("response_limit")
-                            candidate = piece.text.lstrip()
-                            marker = "INSUFFICIENT_EVIDENCE"
-                            if not prepared.overview and not (
-                                marker.startswith(candidate) or candidate.startswith(marker)
-                            ):
-                                yield event("delta", text=piece.text[visible_chars:])
-                                visible_chars = len(piece.text)
+                            if not prepared.overview:
+                                sentences = focused_sentences(piece.text, evidence, partial=True)
+                                for sentence in sentences[len(visible_sentences):]:
+                                    yield event("delta", text=(" " if visible_sentences else "") +
+                                                sentence)
+                                    visible_sentences.append(sentence)
+                                    visible_chars += len(sentence)
                     for key, value in piece.usage.items():
                         result.usage[key] = result.usage.get(key, 0) + value
                     if prepared.overview:
                         payload = json.loads(messages[-1]["content"])
                         piece.text = render_insight(piece.text, payload["EVIDENCE"][0])
+                    else:
+                        sentences = focused_sentences(piece.text, evidence)
+                        if visible_sentences != sentences:
+                            raise GenerationError("invalid_citations")
+                        piece.text = " ".join(sentences) if sentences else "INSUFFICIENT_EVIDENCE"
                     if piece.text.strip().startswith("INSUFFICIENT_EVIDENCE"):
                         prepared.abstention = "insufficient_evidence"
                         result.text = ABSTENTIONS["insufficient_evidence"]
@@ -431,8 +477,6 @@ async def events(
                         if len(result.text) + len(prefix) + len(piece.text) > MAX_ANSWER_CHARS:
                             raise GenerationError("response_limit")
                         yield event("delta", text=prefix + piece.text)
-                    else:
-                        piece.text = canonicalize_references(piece.text, len(evidence))
                     result.text += prefix + piece.text
                 labels = [] if prepared.abstention else validate_answer(
                     result.text, len(prepared.evidence if prepared.answer_evidence is None else

@@ -31,7 +31,8 @@ class ContractProvider:
         if "model failure" in question.lower():
             raise GenerationError()
         text = payload["EVIDENCE"][0]["excerpt"]
-        answer = f"The source describes this point. {text[:240]} [S1]"
+        sentence = text.split(". ")[0].rstrip(".")
+        answer = f"The source describes this point [S1]. {sentence} [S1]."
         if payload.get("coverage") == "sampled excerpts":
             quote_id = next(iter(payload["QUOTATIONS"]), "")
             answer = json.dumps({
@@ -39,12 +40,17 @@ class ContractProvider:
                 "meaning": "This is a source fact.",
                 "implication": "This could help a reader inspect the cited passage.",
             })
-        elif schema is not None:
+        elif schema is not None and "evidence_ids" in schema.get("properties", {}):
             answer = json.dumps(
                 {
                     "evidence_ids": [item["id"] for item in payload["EVIDENCE"]],
                 }
             )
+        else:
+            answer = json.dumps({"sentences": [
+                {"text": "The source describes this point.", "evidence_ids": ["S1"]},
+                {"text": sentence + ".", "evidence_ids": ["S1"]},
+            ]})
         for offset in range(0, len(answer), 12):
             part = answer[offset : offset + 12]
             result.text += part

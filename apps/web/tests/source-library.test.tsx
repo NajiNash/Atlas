@@ -79,11 +79,13 @@ it("announces incomplete indexes and renders ranked, escaped search passages", a
   fireEvent.change(search.getByRole("searchbox"), { target: { value: " Where is the coast? " } });
   fireEvent.click(search.getByRole("button", { name: "Find passages" }));
   expect(await search.findByRole("list", { name: "Ranked passages" })).toHaveTextContent(
-    "PDF · Page 2 · Excerpt 2 · Similarity 0.720",
+    "PDF · Page 2 · Excerpt 2",
   );
   expect(search.getByRole("status")).toHaveTextContent("1 source is missing a complete index");
   expect(search.getByText("<script>shoreline notes</script>")).toBeVisible();
   expect(document.querySelector(".semantic-passage script")).toBeNull();
+  expect(search.queryByText(/Similarity|Cosine/)).toBeNull();
+  expect(search.getByRole("button", { name: "Open excerpt 2 from Coastal log" })).toBeVisible();
   expect(fetcher.mock.calls.find(([path]) => path.endsWith("/search"))).toEqual([
     "/api/atlas/workspaces/workspace-1/search",
     expect.objectContaining({ method: "POST", body: '{"query":"Where is the coast?"}' }),

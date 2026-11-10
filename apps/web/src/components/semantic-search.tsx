@@ -25,9 +25,11 @@ interface SearchResults {
 export function SemanticSearch({
   workspaceId,
   onExpired,
+  onInspect,
 }: {
   workspaceId: string;
   onExpired: () => void;
+  onInspect?: (passage: Passage, trigger: HTMLButtonElement) => void;
 }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -58,8 +60,10 @@ export function SemanticSearch({
       if (cause instanceof ApiError && cause.status === 401) onExpired();
       else setError(cause instanceof ApiError ? cause.message : "Search could not connect. Try again.");
     } finally {
-      active.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (active.current === controller) {
+        active.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -68,7 +72,7 @@ export function SemanticSearch({
       <span className="eyebrow">04 / PASSAGE FINDER</span>
       <h3 id="semantic-title">Search by meaning</h3>
       <p className="muted" id="semantic-help">
-        Find excerpts from indexed sources using a question or a phrase.
+        Find excerpts using a question, a technical identifier, or a quoted phrase.
         Results are passages from your library. Ask the research desk above for a generated answer.
       </p>
       <form onSubmit={submit} className="semantic-form">
@@ -80,7 +84,11 @@ export function SemanticSearch({
             aria-describedby="semantic-help"
             placeholder="What ideas connect these sources?"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              active.current?.abort(); active.current = null;
+              setBusy(false); setResults(null); setError("");
+              setQuery(event.target.value);
+            }}
             maxLength={500}
             required
           />
@@ -96,7 +104,9 @@ export function SemanticSearch({
           <>
             {results.items.length
               ? `${results.items.length} ranked ${results.items.length === 1 ? "passage" : "passages"}.`
-              : "No indexed passages are available in this workspace yet."}
+              : results.indexed_sources > 0
+                ? "No matching passages were found. Try a more specific phrase."
+                : "No indexed passages are available in this workspace yet."}
             {results.incomplete_sources > 0 &&
               ` ${results.incomplete_sources} ${results.incomplete_sources === 1 ? "source is" : "sources are"} missing a complete index.`}
           </>
@@ -105,7 +115,7 @@ export function SemanticSearch({
       {results && results.items.length > 0 && (
         <>
           <p className="field-help">
-            Cosine similarity ranges from −1 to 1. Higher scores indicate a closer semantic match.
+            Passages are ordered by relevance to your question.
           </p>
           <ol className="semantic-results" aria-label="Ranked passages">
             {results.items.map((item, index) => (
@@ -118,10 +128,14 @@ export function SemanticSearch({
                   <p className="field-help">
                     {item.kind === "pdf" ? `PDF · Page ${item.page_number ?? "unknown"}` : "Webpage"}
                     {" · "}Excerpt {item.ordinal + 1}
-                    {" · "}Similarity {item.similarity.toFixed(3)}
                   </p>
                   {item.url && <p className="field-help">{item.url}</p>}
                   <blockquote>{item.text}</blockquote>
+                  {onInspect && <button type="button" className="text-link"
+                    aria-label={`Open excerpt ${item.ordinal + 1} from ${item.title}`}
+                    onClick={(event) => onInspect(item, event.currentTarget)}>
+                    Open passage
+                  </button>}
                 </div>
               </li>
             ))}

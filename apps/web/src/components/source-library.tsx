@@ -345,7 +345,18 @@ export function SourceLibrary({
             else setError("This cited source is no longer available.");
           });
         }} />
-      <SemanticSearch key={searchVersion} workspaceId={workspaceId} onExpired={handleExpired} />
+      <SemanticSearch key={`${workspaceId}-${searchVersion}`} workspaceId={workspaceId}
+        onExpired={handleExpired} onInspect={(passage, trigger) => {
+          excerptTrigger.current = trigger;
+          void atlasApi<Source>(`${base}/${passage.source_id}`).then((source) => {
+            setPreviewOffset(passage.ordinal); setPreview(source);
+          }).catch((cause: unknown) => {
+            setPreview(null);
+            setSearchVersion((value) => value + 1);
+            if (expired(cause)) handleExpired();
+            else setError("This source passage is no longer available.");
+          });
+        }} />
       {owner && (
         <div className="library-intake">
           <form onSubmit={upload}>

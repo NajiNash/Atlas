@@ -50,7 +50,14 @@ test("indexes a real PDF and finds a paraphrased passage with its page", async (
   await expect(first).toContainText("Mangrove roots");
   await expect(first).toContainText("PDF · Page 2");
   await expect(first).toContainText("Survey notebook.pdf");
-  await expect(first).toContainText(/Similarity \d\.\d{3}/);
+  await expect(first.getByRole("button", { name: /Open excerpt/ })).toBeVisible();
+  await expect(first).not.toContainText(/Similarity/);
+  await first.getByRole("button", { name: /Open excerpt/ }).click();
+  const preview = page.getByRole("region", { name: "Survey notebook.pdf", exact: true });
+  await expect(preview).toContainText("EXCERPT 02 / PAGE 2");
+  await expect(preview).toContainText("Mangrove roots");
+  await preview.getByRole("button", { name: "Close excerpts" }).click();
+  await expect(first.getByRole("button", { name: /Open excerpt/ })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await search.screenshot({ path: `test-results/m04-search-${isMobile ? "mobile" : "desktop"}.png` });
 

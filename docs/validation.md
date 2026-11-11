@@ -578,3 +578,19 @@ context and the 4,096-token minimum, including JSON escapes. An eight-source
 probe checks that the serialized prompt fits the budget and all eight excerpts
 remain selectable. The cancellation test checks busy responses until the
 running CPU batch completes, including after two or three cancellations.
+
+### Overview routing and reranker privacy follow-up
+
+On `b99299b`, topic restrictions after whole-document wording could still
+take the broad path. The plain RFC 9110 example already routed broadly, while
+a hyphenated identifier and a pronoun variant were misclassified. The expanded
+matrix checks all requested examples plus actual indexed titles, punctuation,
+case, apostrophe and phrasing variants. The routing change leaves the context
+allocator and evidence sampling unchanged.
+
+An unexpected model error could escape an abandoned request and reach the
+asyncio unhandled-task hook with the synthetic private marker. The regressions
+verify the HTTP response, diagnostic categories, the loop exception hook,
+capacity during failed work, and the next successful request after zero, one
+or repeated cancellations. The repeated-cancellation slot wait remains in
+place.

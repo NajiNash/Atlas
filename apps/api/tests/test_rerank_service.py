@@ -1,6 +1,7 @@
 """Service control-path tests use a CPU-model double; real weights are evaluated separately."""
 
 import asyncio
+import gc
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -144,6 +145,96 @@ def test_cancelled_asgi_task_keeps_slot_until_its_cpu_batch_finishes(cancels):
         assert not state.slot.locked() and calls == [["a", "b"]]
 
     asyncio.run(check())
+
+
+PRIVATE_MARKER = "PRIVATE_RERANK_INPUT_DO_NOT_LOG"
+
+
+@pytest.mark.parametrize("error", [RuntimeError, LookupError, asyncio.CancelledError])
+def test_batch_failure_is_sanitized_on_http_path(client, caplog, error):
+    class BrokenModel:
+        def score(self, query, texts):
+            raise error(PRIVATE_MARKER)
+
+    client.app.state.model = BrokenModel()
+    response = client.post("/rank", json=payload())
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Reranking is unavailable"}
+    assert PRIVATE_MARKER not in response.text and PRIVATE_MARKER not in caplog.text
+    category = "unexpected_model_error" if error is LookupError else "model_error"
+    assert f"reranker_batch_failed category={category} size=1" in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+    client.app.state.model = ModelDouble()
+    assert client.post("/rank", json=payload()).status_code == 200
+
+
+@pytest.mark.parametrize("cancels", [0, 1, 3])
+def test_abandoned_failing_batch_reports_safely_and_releases_slot(cancels, caplog):
+    entered, release = Event(), Event()
+    calls = []
+
+    class FailingModel:
+        def score(self, query, texts):
+            calls.append(texts)
+            entered.set()
+            assert release.wait(3)
+            raise LookupError(PRIVATE_MARKER)
+
+    class RequestDouble:
+        disconnected = False
+
+        async def is_disconnected(self):
+            return self.disconnected
+
+    async def check():
+        loop = asyncio.get_running_loop()
+        warnings = []
+        loop.set_exception_handler(lambda _, context: warnings.append(
+            (context["message"], str(context.get("exception", "")))
+        ))
+        state = SimpleNamespace(slot=asyncio.Lock(), model=FailingModel())
+        request = RequestDouble()
+        request.app = SimpleNamespace(state=state)
+        body = rerank_service.RankInput(**payload(["a", "b", "c"]))
+
+        async def serve():
+            try:
+                return await rerank_service.rank(body, request)
+            except rerank_service.HTTPException as exc:
+                assert PRIVATE_MARKER not in exc.detail
+                assert exc.status_code == 499
+
+        completed = asyncio.Event()
+        task = asyncio.create_task(serve())
+        task.add_done_callback(lambda _: completed.set())
+        try:
+            assert await anyio.to_thread.run_sync(entered.wait, 2)
+            request.disconnected = True
+            for _ in range(cancels):
+                task.cancel()
+                await asyncio.sleep(0)
+            assert state.slot.locked()
+            with pytest.raises(rerank_service.HTTPException, match="busy"):
+                await rerank_service.rank(body, request)
+        finally:
+            release.set()
+        await asyncio.wait_for(completed.wait(), 2)
+        assert not state.slot.locked() and calls == [["a", "b"]]
+        assert task.cancelled() == bool(cancels)
+        # Exercise the loop's unhandled-task hook as an ASGI server would see it.
+        del task
+        gc.collect()
+        await asyncio.sleep(0)
+        assert all(PRIVATE_MARKER not in message + detail for message, detail in warnings)
+        assert not warnings
+        request.disconnected = False
+        state.model = ModelDouble()
+        assert (await rerank_service.rank(body, request))["scores"] == [1.0] * 3
+
+    asyncio.run(check())
+    assert PRIVATE_MARKER not in caplog.text
+    assert "reranker_batch_failed category=unexpected_model_error size=2" in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
 
 
 @pytest.mark.parametrize(

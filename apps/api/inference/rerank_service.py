@@ -1,6 +1,8 @@
 """Single resident CPU cross-encoder, isolated from embedding/indexing and Qwen."""
 
 import asyncio
+import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import monotonic
@@ -23,6 +25,20 @@ from atlas_api.rerank_profile import (
 )
 
 FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "vocab.txt"]
+logger = logging.getLogger("atlas.reranker")
+
+
+def score_batch(
+    score: Callable[[str, list[str]], list[float]], query: str, texts: list[str],
+) -> list[float] | None:
+    try:
+        return score(query, texts)
+    except (RuntimeError, ValueError, OverflowError, asyncio.CancelledError):
+        logger.warning("reranker_batch_failed category=model_error size=%d", len(texts))
+    except Exception:
+        logger.error("reranker_batch_failed category=unexpected_model_error size=%d", len(texts))
+    # Keep private exceptions out of the task result even if its caller has gone away.
+    return None
 
 
 class LocalReranker:
@@ -120,7 +136,7 @@ async def rank(body: RankInput, request: Request) -> dict:
             batch_texts = body.texts[offset : offset + BATCH_SIZE]
             # Keep the slot until this CPU batch stops, including ASGI task cancellation.
             batch = asyncio.create_task(anyio.to_thread.run_sync(
-                request.app.state.model.score, body.query, batch_texts,
+                score_batch, request.app.state.model.score, body.query, batch_texts,
             ))
             try:
                 batch_scores = await asyncio.shield(batch)
@@ -133,16 +149,23 @@ async def rank(body: RankInput, request: Request) -> dict:
                             await asyncio.wait({batch})
                         except asyncio.CancelledError:
                             continue
-                    if not batch.cancelled():
-                        batch.exception()  # Retrieve any error from the abandoned response.
+                    if not batch.cancelled() and batch.exception() is not None:
+                        logger.error(
+                            "reranker_batch_failed category=abandoned_worker_error size=%d",
+                            len(batch_texts),
+                        )
                 raise
-            except (RuntimeError, ValueError, OverflowError):
-                # Model-library exceptions can contain private input.
+            except Exception:
+                logger.error(
+                    "reranker_batch_failed category=worker_error size=%d", len(batch_texts)
+                )
                 raise HTTPException(503, "Reranking is unavailable") from None
             if await request.is_disconnected():
                 raise HTTPException(499, "Request cancelled")
             if monotonic() - started >= TIMEOUT_SECONDS:
                 raise HTTPException(503, "Reranking deadline exceeded")
+            if batch_scores is None:
+                raise HTTPException(503, "Reranking is unavailable")
             if not valid_scores(batch_scores, len(batch_texts)):
                 raise HTTPException(503, "Reranking produced invalid scores")
             scores.extend(batch_scores)

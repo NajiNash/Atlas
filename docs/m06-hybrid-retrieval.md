@@ -40,6 +40,11 @@ space. If the minimum evidence cannot fit, Atlas can remove old conversation
 wording and then return a context-limit error. The model can still exclude
 irrelevant excerpts from the answer.
 
+Overview routing recognizes document references such as RFC identifiers,
+pronouns, and titles of indexed sources in the current workspace or selection.
+An explicit section or topic scope routes the request through focused retrieval,
+including when the request uses “overview” or “main ideas.”
+
 ## Lexical index
 
 Revision `0010_lexical_retrieval` adds one GIN expression index on
@@ -81,10 +86,12 @@ the existing M05 legacy-migration test paths.
   The four-second client deadline includes connection, headers and the complete
   response body. The client accepts up to 4 KiB and checks the score list against
   the pinned model's finite float32 range before conversion or sorting. The server
-  stops scheduling batches before the deadline
-  deadline and checks disconnects between batches. Cancellation of the request
+  stops scheduling batches before the deadline and checks disconnects between
+  batches. Cancellation of the request
   closes its async upstream call through an explicit AnyIO worker-thread bridge.
   A currently executing CPU batch must finish before capacity is released.
+  Model failures are converted to a safe outcome inside the worker. Diagnostics
+  record the failure category and batch size without exception details or input.
 - No result cache, shared query history, private-text logging or model tools.
   Artifact cache sharing never caches query/passage pairs.
 

@@ -65,7 +65,9 @@ The passage finder keeps its existing layout and Atlas typography. Results follo
 the final relevance order and retain source/page/excerpt metadata. Raw cosine
 values are no longer presented as if they determined that order. Each result's
 Open passage button uses the existing source viewer and restores keyboard focus
-on close. Editing a query cancels the old request, clears its results immediately,
+on close. Citation and search buttons share one cancellable viewer lookup. The
+latest selection owns the lookup, and the visible excerpt keeps its own focus
+target until another excerpt opens. Editing a query cancels the old request, clears its results immediately,
 and prevents late responses from replacing a newer result. Workspace changes
 remount the search state. Existing loading/error/empty states and native mobile
 scrolling remain; no new decorative motion or model internals enter the user flow.

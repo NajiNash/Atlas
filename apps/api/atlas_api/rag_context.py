@@ -96,9 +96,10 @@ ANSWER_FORMAT = (
     r"(?:(?:an?|one|two|three|four|five|a few|[0-9]+) )?(?:(?:short|concise) )?"
     r"(?:bullet points?|bullets?|sentences?|paragraphs?|words?|lines?|lists?|tables?)"
 )
+PRESENTATION = rf"(?:in|using) (?:{ANSWER_FORMAT})\b"
 TARGET = re.compile(
     rf"\b(?:(?:summari[sz]e|outline(?: of)?|(?:summary|overview) (?:of|about|on)|"
-    rf"(?:{WHOLE_CONTENT}|insights?)(?: in (?:{ANSWER_FORMAT})\b)?(?:,)? "
+    rf"(?:{WHOLE_CONTENT}|insights?)(?: {PRESENTATION})?(?:,)? "
     rf"(?:of|in(?! (?:{ANSWER_FORMAT})\b)|"
     rf"from|{TOPIC_SCOPE}))\s+|(?:summari[sz]e|summary|overview|outline)\s*[:–—]\s*)(.+)",
     re.I,
@@ -147,11 +148,12 @@ def whole_document_target(target: str, source_titles: Sequence[str]) -> bool:
         suffix = suffix[possessive.end() + whole.end():]
 
     suffix = suffix.lstrip(" ,;:.!?–—-")
-    presentation = re.match(rf"in (?:{ANSWER_FORMAT})\b", suffix, re.I)
+    presentation = re.match(PRESENTATION, suffix, re.I)
     if presentation:
         suffix = suffix[presentation.end():].lstrip(" ,;:.!?–—-")
     if re.match(
-        rf"(?:(?:and|but)\s+)?(?:please\s+)?(?:{TOPIC_SCOPE}|sections?|chapters?)\b",
+        rf"(?:(?:and|but)\s+)?(?:please\s+)?(?:only\s+)?"
+        rf"(?:{TOPIC_SCOPE}|sections?|chapters?)\b",
         suffix, re.I,
     ):
         return False
@@ -169,8 +171,9 @@ def is_overview(question: str, source_titles: Sequence[str] = ()) -> bool:
     if not OVERVIEW.search(question):
         return False
     lead = re.match(
-        r'\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?'
+        r'\s*(?:(?:can|could|would)\s+(?:you|I)\s+)?(?:please\s+)?'
         r'(give|provide|identify|explain|list|find|tell\s+me|summar\w*|overview|outline|'
+        r'get(?=\s+(?:an?\s+)?(?:overview|summary|outline)\b)|'
         r'present|share|what\s+(?:are|is))\b', question, re.I,
     )
     if not lead:

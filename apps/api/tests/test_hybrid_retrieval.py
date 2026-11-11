@@ -180,6 +180,8 @@ def test_session_revoked_during_reranking_is_checked_before_response(search_stac
         ("Summarize this document’s key findings.", True),
         ("Give an overview of this document's main ideas about cache validation.", False),
         ("Give an overview of RFC 9110", True),
+        ("Can I get an overview of RFC 9110?", True),
+        ("Give an overview of RFC 9110 using bullet points.", True),
         ("Summarize RFC 9110's main ideas", True),
         ("Please provide an overview of RFC‑9110.", True),
         ("SUMMARIZE RFC 9110’S MAIN IDEAS!", True),
@@ -230,6 +232,15 @@ def test_overview_recognizes_an_indexed_title_without_accepting_topic_suffixes()
     assert is_overview("Give an overview of RFC 9110 (HTTP Semantics).", titles)
     assert not is_overview("Summarize HTTP Field Guide with a focus on ETags.", titles)
     assert not is_overview("Give an overview of RFC 9110 (conditional requests).", titles)
+
+
+@pytest.mark.parametrize(("question", "broad"), [
+    ("Give an overview of ‘Field Guide.pdf’ in bullet points, and only focus on ETags.", False),
+    ("Give an overview of ‘Field Guide.pdf’ in bullet points", True),
+    ("Give an overview of ‘Field Guide.pdf’ in bullet points related to ETags.", False),
+])
+def test_overview_formatting_preserves_explicit_topic_scope(question, broad):
+    assert is_overview(question, ["Field Guide.pdf"]) is broad
 
 
 def test_expression_index_is_usable_and_tracks_replaced_text_transactionally(search_stack):

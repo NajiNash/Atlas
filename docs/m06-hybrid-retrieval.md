@@ -32,6 +32,13 @@ three slots in the 24-candidate pool. If the global list has fewer, scoped
 semantic and lexical queries supply the missing candidates in the same read-only
 snapshot. Remaining slots go to global matches and nearby excerpts. The model
 still ranks the combined pool and selects evidence for the question.
+Before relevance selection, focused chat budgets one informative excerpt from
+each selected source, up to the eight-source limit. The budget includes the
+serialized prompt, including JSON escapes and source metadata. Short excerpts
+keep their full text when they fit, and long excerpts share the remaining
+space. If the minimum evidence cannot fit, Atlas can remove old conversation
+wording and then return a context-limit error. The model can still exclude
+irrelevant excerpts from the answer.
 
 ## Lexical index
 

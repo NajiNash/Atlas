@@ -322,6 +322,26 @@ def test_similar_passages_from_distinct_sources_preserve_possible_contradictions
     assert {item.source_id for item in selected} == {first.source_id, second.source_id}
 
 
+def test_eight_selected_sources_fit_the_serialized_budget_and_remain_selectable():
+    question = "Compare the opening hours reported by the eight selected documents."
+    candidates = [
+        excerpt(f"Site {number} opens at 09:00. " + ('Read <policy> "notes" for changes. ' * 40))
+        for number in range(8)
+    ]
+    budget = 4400
+    context_tokens = 8192
+    output_tokens = 640
+    baseline = build_prompt(question, [], [], False, context_tokens, output_tokens)
+    evidence = select_context(candidates, question, max_bytes=budget, cover_sources=True)
+    messages = build_prompt(question, evidence, [], False, context_tokens, output_tokens)
+    assert len(messages[-1]["content"].encode()) - len(baseline[-1]["content"].encode()) <= budget
+    originals = {item.source_id: item for item in candidates}
+    assert {item.source_id for item in evidence} == originals.keys()
+    assert all(originals[item.source_id].text.startswith(item.text) for item in evidence)
+    selected = json.dumps({"evidence_ids": [f"S{index}" for index in range(1, 9)]})
+    assert resolve_selection(selected, evidence) == evidence
+
+
 def test_selection_retains_untrusted_topic_and_excludes_historical_assertions():
     original = build_prompt(
         "Explain that more simply.",

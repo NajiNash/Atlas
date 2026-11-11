@@ -22,7 +22,7 @@ from atlas_api.embedding_profile import QueryTooLong
 from atlas_api.embedding_provider import InferenceUnavailable
 from atlas_api.hybrid_retrieval import retrieve
 from atlas_api.indexing import PROFILE_ID
-from atlas_api.llm_provider import MAX_ANSWER_CHARS, Generation, GenerationError
+from atlas_api.llm_provider import MAX_ANSWER_CHARS, Generation, GenerationError, token_bound
 from atlas_api.models import now
 from atlas_api.rag_context import (
     build_prompt,
@@ -167,11 +167,29 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
         owned(db, request, workspace_id, body.conversation_id)
         if overview:
             candidates = overview_passages(db, user_id, workspace_id, body.source_ids)
-    evidence = select_context(
-        candidates, "" if overview else query,
-        max_bytes=4400 if overview else min(4400, settings.llm_context_tokens // 2),
-        overview=overview,
-    )
+    cover_sources = not overview and len(body.source_ids) > 1
+    prompt_context = settings.llm_context_tokens - (0 if overview or cover_sources else 1024)
+    output_budget = settings.llm_output_tokens
+    while True:
+        max_bytes = 4400 if overview else min(4400, settings.llm_context_tokens // 2)
+        try:
+            if cover_sources:
+                base = build_prompt(
+                    body.question, [], history, False, prompt_context, output_budget
+                )
+                selection_base = selection_prompt(base, prompt_context, output_budget)
+                prompt_overhead = max(token_bound(base), token_bound(selection_base))
+                max_bytes = min(max_bytes, prompt_context - output_budget - prompt_overhead)
+            evidence = select_context(
+                candidates, "" if overview else query, max_bytes=max_bytes,
+                overview=overview, cover_sources=cover_sources,
+            )
+            break
+        except GenerationError:
+            if not (cover_sources and history):
+                raise
+            # Drop old wording before giving up a selected document's evidence.
+            history.pop(0)
     if not evidence:
         return Prepared([], [], overview, total - complete, "insufficient_evidence")
     while evidence:
@@ -181,11 +199,13 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
                 evidence,
                 history,
                 overview,
-                settings.llm_context_tokens - (0 if overview else 1024),
-                settings.llm_output_tokens,
+                prompt_context,
+                output_budget,
             )
             break
         except GenerationError:
+            if cover_sources:
+                raise
             if overview and history:
                 # Fresh document evidence takes priority over old conversational wording.
                 history.pop(0)

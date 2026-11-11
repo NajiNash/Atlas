@@ -206,6 +206,8 @@ def test_session_revoked_during_reranking_is_checked_before_response(search_stac
         ("Overview: ETags.", False),
         ("Give an overview of RFC 9110 for cache validation.", False),
         ("Summarize RFC 9110 in the context of ETags.", False),
+        ("Give an overview of RFC 9110 in bullet points, related to ETags.", False),
+        ("What are this document's main ideas in bullet points related to ETags?", False),
         ("Give an overview of If-None-Match.", False),
         ("Summarize the If-None-Match behavior in RFC 9110.", False),
         ("Give three insights about cache validation.", False),

@@ -98,7 +98,8 @@ ANSWER_FORMAT = (
 )
 TARGET = re.compile(
     rf"\b(?:(?:summari[sz]e|outline(?: of)?|(?:summary|overview) (?:of|about|on)|"
-    rf"(?:{WHOLE_CONTENT}|insights?) (?:of|in(?! (?:{ANSWER_FORMAT})\b)|"
+    rf"(?:{WHOLE_CONTENT}|insights?)(?: in (?:{ANSWER_FORMAT})\b)?(?:,)? "
+    rf"(?:of|in(?! (?:{ANSWER_FORMAT})\b)|"
     rf"from|{TOPIC_SCOPE}))\s+|(?:summari[sz]e|summary|overview|outline)\s*[:–—]\s*)(.+)",
     re.I,
 )
@@ -146,6 +147,9 @@ def whole_document_target(target: str, source_titles: Sequence[str]) -> bool:
         suffix = suffix[possessive.end() + whole.end():]
 
     suffix = suffix.lstrip(" ,;:.!?–—-")
+    presentation = re.match(rf"in (?:{ANSWER_FORMAT})\b", suffix, re.I)
+    if presentation:
+        suffix = suffix[presentation.end():].lstrip(" ,;:.!?–—-")
     if re.match(
         rf"(?:(?:and|but)\s+)?(?:please\s+)?(?:{TOPIC_SCOPE}|sections?|chapters?)\b",
         suffix, re.I,
@@ -153,8 +157,8 @@ def whole_document_target(target: str, source_titles: Sequence[str]) -> bool:
         return False
     # Preserve presentation instructions while rejecting unexplained trailing topic words.
     return not suffix or bool(re.match(
-        rf"(?:and|then|please|briefly|concisely|"
-        rf"for (?:beginners|readers|developers|a general audience)|in (?:{ANSWER_FORMAT}))\b",
+        r"(?:and|then|please|briefly|concisely|"
+        r"for (?:each|beginners|readers|developers|a general audience))\b",
         suffix, re.I,
     ))
 

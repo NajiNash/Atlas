@@ -91,9 +91,14 @@ TOPIC_SCOPE = (
     r"with respect to|with (?:a |an )?(?:focus|emphasis) on|"
     r"focus(?:ed|ing)? on|limit(?:ed|ing)? to|specifically"
 )
+ANSWER_FORMAT = (
+    r"plain (?:English|language|words)|simple (?:language|terms|words)|brief|"
+    r"(?:(?:an?|one|two|three|four|five|a few|[0-9]+) )?(?:(?:short|concise) )?"
+    r"(?:bullet points?|bullets?|sentences?|paragraphs?|words?|lines?|lists?|tables?)"
+)
 TARGET = re.compile(
     rf"\b(?:(?:summari[sz]e|outline(?: of)?|(?:summary|overview) (?:of|about|on)|"
-    rf"(?:{WHOLE_CONTENT}|insights?) (?:of|in(?! (?:plain|simple|brief|a few)\b)|"
+    rf"(?:{WHOLE_CONTENT}|insights?) (?:of|in(?! (?:{ANSWER_FORMAT})\b)|"
     rf"from|{TOPIC_SCOPE}))\s+|(?:summari[sz]e|summary|overview|outline)\s*[:–—]\s*)(.+)",
     re.I,
 )
@@ -148,9 +153,8 @@ def whole_document_target(target: str, source_titles: Sequence[str]) -> bool:
         return False
     # Preserve presentation instructions while rejecting unexplained trailing topic words.
     return not suffix or bool(re.match(
-        r"(?:and|then|please|briefly|concisely|"
-        r"for (?:beginners|readers|developers|a general audience)|"
-        r"in (?:plain|simple|brief|a few))\b",
+        rf"(?:and|then|please|briefly|concisely|"
+        rf"for (?:beginners|readers|developers|a general audience)|in (?:{ANSWER_FORMAT}))\b",
         suffix, re.I,
     ))
 

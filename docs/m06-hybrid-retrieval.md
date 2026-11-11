@@ -43,7 +43,8 @@ irrelevant excerpts from the answer.
 Overview routing recognizes document references such as RFC identifiers,
 pronouns, and titles of indexed sources in the current workspace or selection.
 An explicit section or topic scope routes the request through focused retrieval,
-including when the request uses “overview” or “main ideas.”
+including when the request uses “overview” or “main ideas.” Presentation
+instructions such as bullet points or plain English keep the document scope.
 
 ## Lexical index
 

@@ -559,3 +559,11 @@ For re-audit, run the focused tests in
 In the isolated real-model stack, run `python -m scripts.evaluate_rag --uneven-sources`.
 It verifies that global fusion selects 24 passages from the larger PDF, then
 checks whether focused chat cites both PDFs and persists the comparison.
+
+The live comparison exposed a separate rendering error after both passages
+were retrieved. Qwen selected the correct structured ID and repeated it as
+plain attribution, `Source S1`. The renderer now checks that any such mention
+matches the sentence's structured IDs. Only structured IDs generate links, and
+the sentence and literal quotation checks still run. The captured output
+failed before the change and passed afterward. A real replay cited both PDFs,
+reported both opening times and reloaded the saved answer as complete.

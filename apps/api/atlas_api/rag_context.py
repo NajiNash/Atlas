@@ -505,9 +505,18 @@ def focused_schema(evidence_count: int) -> dict:
 def render_focused_sentence(sentence: FocusedSentence, evidence: list[Passage]) -> str:
     # These are explicit model selections, resolved only against the authorized map.
     labels = list(dict.fromkeys(sentence.evidence_ids))
-    if re.search(r"\[S[^\]]*\]|\bSource\s+S[0-9]+\b", sentence.text, re.I) or not set(labels) <= {
-        f"S{index}" for index in range(1, len(evidence) + 1)
-    }:
+    normalized = unicodedata.normalize("NFKC", sentence.text)
+    mentions = {
+        label.upper() for label in re.findall(r"\bSource\s+(S[0-9]+)\b", normalized, re.I)
+    }
+    allowed = {f"S{index}" for index in range(1, len(evidence) + 1)}
+    # Plain attribution may repeat a structured ID. Only structured IDs render links,
+    # and every sentence and quotation still passes the full evidence check below.
+    if (
+        re.search(r"\[S[^\]]*\]", normalized, re.I)
+        or not set(labels) <= allowed
+        or not mentions <= set(labels)
+    ):
         raise GenerationError("invalid_citations")
     if not sentence.text.rstrip().endswith((".", "!", "?", '"', '”', "’", "'")):
         raise GenerationError("output_limit")

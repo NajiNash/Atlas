@@ -127,6 +127,36 @@ def test_focused_json_streams_only_complete_validated_sentences():
     ]["enum"] == ["S1"]
 
 
+def test_qwen_plain_source_attribution_matches_structured_citation():
+    evidence = [
+        excerpt("The Aurora laboratory opens at 08:00 every day."),
+        excerpt("The Aurora laboratory opens at 09:00 every day."),
+    ]
+    first = {
+        "text": "Source S1 states the Aurora laboratory opens at 08:00 every day.",
+        "evidence_ids": ["S1"],
+    }
+    second = {
+        "text": "Source S2 states the Aurora laboratory opens at 09:00 every day.",
+        "evidence_ids": ["S2"],
+    }
+    prefix = '{"sentences": [' + json.dumps(first) + ","
+    complete = json.dumps({"sentences": [first, second]})
+    rendered = focused_sentences(complete, evidence)
+    assert rendered == [
+        "Source S1 states the Aurora laboratory opens at 08:00 every day [S1].",
+        "Source S2 states the Aurora laboratory opens at 09:00 every day [S2].",
+    ]
+    assert focused_sentences(prefix, evidence, partial=True) == rendered[:1]
+    for wrong in (
+        {**first, "evidence_ids": ["S2"]},
+        {**first, "text": 'Source S1 says "Invented quotation.".'},
+        {**first, "text": "Source S1 makes an uncited claim. A second claim."},
+    ):
+        with pytest.raises(GenerationError, match="invalid_citations"):
+            focused_sentences(json.dumps({"sentences": [wrong]}), evidence)
+
+
 @pytest.mark.parametrize("sentence", [
     {"text": "An uncited first sentence. A second sentence.", "evidence_ids": ["S1"]},
     {"text": 'The source says "Fabricated quotation.".', "evidence_ids": ["S1"]},

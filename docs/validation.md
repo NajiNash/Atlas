@@ -526,3 +526,36 @@ The frozen-file assertion uses the committed LF hash; parsed JSON, source text
 and relevance labels were checked identical. The comparison report retains the
 original Windows baseline byte hash separately. This prevents a Linux-only
 fingerprint failure without changing the evaluation data or ranking criteria.
+
+## M06 PR #5 audit corrections — 2026-11-11
+
+The regression tests reproduced the three failures on `7ba4fde` before the
+fixes. PostgreSQL filled every candidate slot from one 40-chunk document despite
+explicit selection of a conflicting one-chunk document. Out-of-order lookup
+responses replaced or cleared an already opened excerpt. A 401-digit score
+raised `OverflowError`, and four loopback HTTP cases (sync and async clients,
+headers and body) completed after the configured deadline without timing out.
+
+- The same selected-source probe now keeps the conflicting source through
+  reranking in simultaneous requests. It checks unchanged global search
+  ordering and deletion during fallback. The browser component tests resolve
+  lookups out of order for citations and search, check exact excerpt/page and
+  focus, and exercise close, workspace change, unmount, expiry and deletion.
+- HTTP tests exercise invalid score shapes and bounds, response size, slow
+  headers and bodies, cancellation and disconnect after an active CPU batch.
+  With the production deadline, an unlimited chunked body timed out in
+  **4.045 s**, and the socket peer observed disconnect.
+- The verified PostgreSQL restore rejected a wrong marker with the correct
+  database name and a misleading application URL. The intended clone passed
+  upgrade, downgrade, re-upgrade and lock refusal with **14 tables / 2,329 rows**
+  preserved. The working database was outside the rehearsal.
+- Genuine MiniLM preserved the mixed-corpus and full RFC HTML quality gates.
+  The full RFC was freshly ingested and matched the frozen checksum. A maximum
+  request of 24 passages completed in **3.004 s** during the parallel test run.
+
+For re-audit, run the focused tests in
+`tests/test_hybrid_retrieval.py`, `tests/test_rerank_service.py`,
+`tests/test_retrieval_rehearsal.py` and `tests/passage-navigation.test.tsx`.
+In the isolated real-model stack, run `python -m scripts.evaluate_rag --uneven-sources`.
+It verifies that global fusion selects 24 passages from the larger PDF, then
+checks whether focused chat cites both PDFs and persists the comparison.

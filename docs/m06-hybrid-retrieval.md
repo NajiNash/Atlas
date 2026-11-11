@@ -27,6 +27,11 @@ Database connections are released during reranking. Adjacent chat excerpts are
 loaded in one bounded query instead of one query per parent. Broad sampling keeps
 the existing 16 positions per source, eight-source limit, whole-excerpt budget and
 separate explanatory generation. Topic-specific summaries use focused retrieval.
+For focused chat with multiple explicit sources, each eligible source gets up to
+three slots in the 24-candidate pool. If the global list has fewer, scoped
+semantic and lexical queries supply the missing candidates in the same read-only
+snapshot. Remaining slots go to global matches and nearby excerpts. The model
+still ranks the combined pool and selects evidence for the question.
 
 ## Lexical index
 
@@ -66,7 +71,10 @@ the existing M05 legacy-migration test paths.
   truncated. Returned passages remain unchanged. Existing query validation and
   BGE token-limit errors remain intact.
 - Two CPU threads, one interop thread, two container CPUs, 768 MiB container cap.
-  Client deadline four seconds; server stops scheduling batches before that
+  The four-second client deadline includes connection, headers and the complete
+  response body. The client accepts up to 4 KiB and checks the score list against
+  the pinned model's finite float32 range before conversion or sorting. The server
+  stops scheduling batches before the deadline
   deadline and checks disconnects between batches. Cancellation of the request
   closes its async upstream call through an explicit AnyIO worker-thread bridge.
   A currently executing CPU batch must finish before capacity is released.
@@ -136,9 +144,10 @@ in `docs/validation.md`.
 ## Preservation and manual acceptance
 
 Before upgrading an existing installation, retain a fresh backup and verify an
-independent restore. `scripts.verify_retrieval_upgrade` refuses the working
-database name; it exercises upgrade/downgrade/lock refusal only in
-`atlas_m06_restore`. Never run downgrade or cleanup commands on the working DB.
+independent restore. The rehearsal script has a dedicated connection target and
+checks the actual database, role and startup cluster marker before allowing
+Alembic to connect. It exercises upgrade, downgrade and lock refusal on the
+independently restored database.
 
 After verified backup/restore, build the images, drain generations and stop
 writers. Run the existing read-only chat preflight, then apply Alembic head and
@@ -178,10 +187,24 @@ docker compose --profile llm up -d --wait
 Invoke-RestMethod http://localhost:8000/ready
 ```
 
-Never run the restore-rehearsal script against the working database. It explicitly
-requires `atlas_m06_restore`, and its downgrade operation belongs only there.
-The M06 upgrade adds no data requiring manual repair; lock refusal should be
-resolved by draining writers, not by resetting data or extending waits blindly.
+To rehearse on a saved dump, start a dedicated PostgreSQL container on its own
+network. Set `$backup` to the absolute path of a verified dump and wait for
+`pg_isready` to succeed before restoring it.
+
+```powershell
+$clusterId = [guid]::NewGuid().ToString('N')
+$container = "atlas-m06-rehearsal-$clusterId"
+docker network create $container
+docker run -d --name $container --network $container --network-alias atlas-m06-rehearsal-db -e POSTGRES_USER=atlas -e POSTGRES_PASSWORD=atlas_m06_rehearsal -e POSTGRES_DB=atlas_m06_restore --mount "type=bind,source=$backup,target=/backup.dump,readonly" atlas-db postgres -c "cluster_name=$container"
+docker exec $container pg_isready -h 127.0.0.1 -U atlas -d atlas_m06_restore
+docker exec $container pg_restore --exit-on-error -U atlas -d atlas_m06_restore /backup.dump
+docker run --rm --network $container atlas-api python -m scripts.verify_retrieval_upgrade --cluster-id $clusterId
+docker stop $container
+```
+
+The script ignores application database URLs and checks the supplied marker
+against PostgreSQL on each new connection. If the working database's upgrade
+cannot acquire its lock, drain active writers and retry.
 
 The normal stack starts the private reranker automatically. The artifact cache
 allows subsequent offline startups. To exercise reversible degraded search:

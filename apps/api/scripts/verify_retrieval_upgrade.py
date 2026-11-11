@@ -1,15 +1,45 @@
 """Rehearse M06 migration/rollback/lock refusal on an isolated restored database only."""
 
+import argparse
 import json
 from time import perf_counter
+from uuid import UUID
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, text
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError
 
-from atlas_api.config import get_settings
-from atlas_api.database import make_engine
+REHEARSAL_HOST = "atlas-m06-rehearsal-db"
+REHEARSAL_DATABASE = "atlas_m06_restore"
+REHEARSAL_USER = "atlas"
+
+
+def rehearsal_engine(cluster_id: UUID):
+    # Deliberately independent of the application settings, .env and database URL.
+    engine = create_engine(
+        URL.create(
+            "postgresql+psycopg", username=REHEARSAL_USER, password="atlas_m06_rehearsal",
+            host=REHEARSAL_HOST, port=5432, database=REHEARSAL_DATABASE,
+        ),
+        connect_args={"connect_timeout": 5, "options": "-c search_path=public"},
+    )
+
+    @event.listens_for(engine, "connect")
+    def verify_server(connection, _record):
+        # Check the actual server on every new connection before exposing it to Alembic.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT current_database(), current_user, current_setting('cluster_name')"
+            )
+            identity = cursor.fetchone()
+        connection.rollback()
+        expected = (REHEARSAL_DATABASE, REHEARSAL_USER, f"atlas-m06-rehearsal-{cluster_id.hex}")
+        if identity != expected:
+            raise SystemExit("Refusing migration rehearsal: database or cluster identity mismatch")
+
+    return engine
 
 
 def snapshot(engine) -> dict:
@@ -33,10 +63,9 @@ def snapshot(engine) -> dict:
 
 
 def main() -> None:
-    settings = get_settings()
-    if "/atlas_m06_restore" not in settings.database_url:
-        raise SystemExit("Requires the isolated atlas_m06_restore database")
-    engine = make_engine(settings)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cluster-id", type=UUID, required=True)
+    engine = rehearsal_engine(parser.parse_args().cluster_id)
     config = Config("alembic.ini")
 
     def migrate(target):

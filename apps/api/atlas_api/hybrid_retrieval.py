@@ -3,7 +3,6 @@
 import logging
 import unicodedata
 from collections.abc import Callable
-from math import isfinite
 from time import perf_counter
 from uuid import UUID
 
@@ -15,7 +14,7 @@ from atlas_api.embedding_profile import validate_query_text
 from atlas_api.indexing import PROFILE_ID
 from atlas_api.models import Membership
 from atlas_api.rerank_profile import MAX_CANDIDATES
-from atlas_api.rerank_provider import Reranker, RerankUnavailable
+from atlas_api.rerank_provider import Reranker, RerankUnavailable, validated_scores
 from atlas_api.retrieval import Passage, SearchResults, rank_passages
 from atlas_api.source_models import Source, SourceChunk
 
@@ -85,7 +84,12 @@ def lexical_passages(
 
 
 def adjacent_candidates(
-    db: Session, user_id: UUID, workspace_id: UUID, vector: list[float], result: SearchResults
+    db: Session,
+    user_id: UUID,
+    workspace_id: UUID,
+    vector: list[float],
+    result: SearchResults,
+    reserved: list[Passage],
 ) -> SearchResults:
     """Offer bounded neighboring evidence to the reranker, never after reranking."""
     parents = result.items[:4]
@@ -119,9 +123,19 @@ def adjacent_candidates(
         .order_by(Source.id, SourceChunk.ordinal)
         .limit(12)
     )
-    items = list(result.items[:16])
-    seen = {item.chunk_id for item in items}
+    # Keep the selected-source quota before spending spare capacity on neighbors.
+    core = {item.chunk_id: item for item in reserved}
+    for item in result.items:
+        if len(core) >= 16:
+            break
+        core.setdefault(item.chunk_id, item)
+    items = sorted(core.values(), key=lambda item: (
+        -(item.ranking_score or 0), str(item.source_id), item.ordinal,
+    ))
+    seen = set(core)
     for source, chunk, distance in rows:
+        if len(items) == MAX_CANDIDATES:
+            break
         if chunk.id not in seen:
             seen.add(chunk.id)
             items.append(
@@ -129,7 +143,7 @@ def adjacent_candidates(
                     update={"ranking_score": 0.0},
                 )
             )
-    items.extend(item for item in result.items[16:] if item.chunk_id not in seen)
+    items.extend(item for item in result.items if item.chunk_id not in seen)
     return result.model_copy(update={"items": items[:MAX_CANDIDATES]})
 
 
@@ -174,17 +188,40 @@ def candidates(
     return semantic.model_copy(update={"items": fuse(semantic.items, lexical)})
 
 
+def selected_source_reserves(
+    db: Session, user_id: UUID, workspace_id: UUID, query: str, vector: list[float],
+    source_ids: list[UUID], ranked: list[Passage],
+) -> list[Passage]:
+    """Give each explicitly selected source up to three slots in focused chat."""
+    reserved = []
+    for source_id in sorted(source_ids):
+        top = {item.chunk_id: item for item in ranked if item.source_id == source_id}
+        reserved.extend(list(top.values())[:3])
+        if len(top) >= 3:
+            continue
+        scoped_semantic = rank_passages(db, user_id, workspace_id, vector, 3, [source_id])
+        scoped_lexical = lexical_passages(db, user_id, workspace_id, query, vector, 3, [source_id])
+        supplemental = [
+            item for item in fuse(scoped_semantic.items, scoped_lexical)
+            if item.chunk_id not in top
+        ][:3 - len(top)]
+        # Local ranks are only comparable within one source. Keep them below global hits.
+        reserved.extend(
+            item.model_copy(update={"ranking_score": 1 / (RRF_K + CHANNEL_LIMIT + rank)})
+            for rank, item in enumerate(supplemental, 1)
+        )
+    return reserved
+
+
 def rerank(query: str, result: SearchResults, provider: Reranker) -> SearchResults:
     if not result.items:
         return result.model_copy(update={"rerank_status": "empty"})
     started = perf_counter()
     try:
-        scores = provider.score(query, [item.text for item in result.items])
         # Provider contract is validated again here for deterministic stand-ins/adapters.
-        if len(scores) != len(result.items) or any(
-            type(score) not in (float, int) or not isfinite(score) for score in scores
-        ):
-            raise RerankUnavailable("invalid_response")
+        scores = validated_scores(
+            provider.score(query, [item.text for item in result.items]), len(result.items)
+        )
     except RerankUnavailable as exc:
         logger.warning(
             "rerank_fallback reason=%s candidates=%d seconds=%.3f",
@@ -268,7 +305,10 @@ def retrieve(
         db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY'))
         result = candidates(db, user_id, workspace_id, query, vector, source_ids)
         if adjacent:
-            result = adjacent_candidates(db, user_id, workspace_id, vector, result)
+            reserved = selected_source_reserves(
+                db, user_id, workspace_id, query, vector, source_ids, result.items
+            ) if source_ids and len(source_ids) > 1 else []
+            result = adjacent_candidates(db, user_id, workspace_id, vector, result, reserved)
     # Release the transaction/connection while CPU inference occurs.
     if check_live:
         check_live()

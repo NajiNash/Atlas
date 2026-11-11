@@ -85,11 +85,12 @@ def is_overview(question: str) -> bool:
     """Broad synthesis needs document coverage; topic-specific summaries need retrieval."""
     if not OVERVIEW.search(question):
         return False
-    if not re.match(
+    lead = re.match(
         r'\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?'
-        r'(?:give|provide|identify|list|find|tell\s+me|summar\w*|overview|outline|'
+        r'(give|provide|identify|explain|list|find|tell\s+me|summar\w*|overview|outline|'
         r'present|share|what\s+(?:are|is))\b', question, re.I,
-    ):
+    )
+    if not lead:
         return False
     # A specific target following summary/overview is not a request to sample a document.
     targeted = re.search(
@@ -98,13 +99,19 @@ def is_overview(question: str) -> bool:
     )
     if targeted:
         target = re.sub(r'^(?:the|a|an)\s+', '', targeted[1], flags=re.I)
-        if not re.match(
+        document = re.match(
             r'(?:(?:this|these|my|our|whole|entire|full|selected|uploaded|all)\s+)*'
             r'(?:documents?|sources?|pdf|webpages?|articles?|papers?|workspace|report|'
             r'rfc\s*[0-9]+|main ideas)\b', target, re.I,
+        )
+        if not document or re.match(
+            r"\s*(?:['’]s\b|sections?\s+\d|chapters?\s+\d)", target[document.end():], re.I,
         ):
             return False
-    if re.search(r'\b(?:how|why)\b', question, re.I) and not re.search(
+    asks_for_explanation = lead[1].lower() == "explain" or re.search(
+        r'\b(?:how|why)\b', question, re.I,
+    )
+    if asks_for_explanation and not re.search(
         r'\b(?:insights?|main ideas|main points)\b', question, re.I,
     ):
         return False

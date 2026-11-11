@@ -1,6 +1,7 @@
 """Real PostgreSQL FTS and authorization; inference is an explicit deterministic double."""
 # ruff: noqa: F811 -- pytest fixture imports are intentionally reused as test arguments.
 
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
@@ -171,6 +172,10 @@ def test_session_revoked_during_reranking_is_checked_before_response(search_stac
         ("Identify three genuinely useful or surprising insights from RFC 9110.", True),
         ("Summarize this document.", True),
         ("Summarize cache validation.", False),
+        ("Explain three useful insights from RFC 9110 and why they matter.", True),
+        ("Explain an interesting part of ETag validation.", False),
+        ("Give an overview of RFC 9110's conditional requests.", False),
+        ("Summarize RFC 9110 section 13.", False),
         ("Give an overview of If-None-Match.", False),
         ("Summarize the If-None-Match behavior in RFC 9110.", False),
         ("Give three insights about cache validation.", False),
@@ -268,3 +273,56 @@ def test_candidate_channels_share_one_snapshot_during_index_publication(search_s
         event.remove(engine, "before_cursor_execute", finish_index)
     assert indexed and first == {"items": [], "indexed_sources": 0, "incomplete_sources": 1}
     assert query(client, workspace, query="ETag").json()["indexed_sources"] == 1
+
+
+def test_focused_retrieval_reserves_candidates_for_small_selected_source(search_stack):
+    _, engine, delivery, workspace = search_stack
+    large = ready_source(engine, workspace, [
+        f"Coastal lab schedule {i}: the lab opens at 08:00 on weekdays."
+        for i in range(40)
+    ])
+    small = ready_source(engine, workspace, [
+        "The second schedule says the laboratory opens at 09:00 on weekdays.",
+    ])
+    indexing.reconcile(engine, delivery)
+    for source in (large, small):
+        generation = 1
+        while generation is not None:
+            generation = indexing.process(engine, Encoder(), source, generation)
+    with Session(engine) as db:
+        user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace))
+
+    class CheckCoverage:
+        def score(self, query, texts):
+            assert len(texts) <= 24
+            assert any("09:00" in passage for passage in texts)
+            return [float("09:00" in passage) for passage in texts]
+
+    def focused():
+        return retrieve(
+            engine, user_id, workspace, "Coastal lab schedule", unit(0),
+            CheckCoverage(), 24, [large, small], adjacent=True,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: focused(), range(2)))
+    for result in results:
+        assert result.items[0].source_id == small
+        assert {item.source_id for item in result.items} == {large, small}
+
+    unselected = retrieve(engine, user_id, workspace, "Coastal lab schedule", unit(0), Scores())
+    assert {item.source_id for item in unselected.items} == {large}
+
+    class DeleteThenFail(CheckCoverage):
+        def score(self, query, texts):
+            super().score(query, texts)
+            with Session(engine) as db, db.begin():
+                db.execute(delete(Source).where(Source.id == small))
+            raise RerankUnavailable("invalid_response")
+
+    fallback = retrieve(
+        engine, user_id, workspace, "Coastal lab schedule", unit(0),
+        DeleteThenFail(), 24, [large, small], adjacent=True,
+    )
+    assert fallback.rerank_status == "invalid_response"
+    assert {item.source_id for item in fallback.items} == {large}

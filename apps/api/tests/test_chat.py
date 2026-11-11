@@ -433,6 +433,7 @@ def test_selection_abstention_does_not_generate_a_provisional_claim(chat):
 @pytest.mark.parametrize("question", [
     "What are the most interesting insights in this document?",
     "Give an overview of this document's main ideas.",
+    "Summarize HTTP Field Guide.",
 ])
 def test_overview_samples_source_order_without_ranking_generic_question_words(chat, question):
     client, engine, provider, workspace, _, _ = chat
@@ -444,6 +445,8 @@ def test_overview_samples_source_order_without_ranking_generic_question_words(ch
             "Safe methods are defined by requested semantics, and are also idempotent methods.",
         ],
     )
+    with Session(engine) as db, db.begin():
+        db.get(Source, source).title = "HTTP Field Guide"
     indexing.reconcile(engine, client.app.state.source_queue)
     indexing.process(engine, client.app.state.embedding_provider, source, 1)
     stream = events(

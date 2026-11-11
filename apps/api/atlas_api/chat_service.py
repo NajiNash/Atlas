@@ -128,10 +128,12 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
         scope = (Source.workspace_id == workspace_id,)
         if body.source_ids:
             scope += (Source.id.in_(body.source_ids),)
-        total, complete = db.execute(
+        indexed = and_(Source.status == "ready", SourceIndex.status == "indexed")
+        total, complete, source_titles = db.execute(
             select(
                 func.count(),
-                func.count().filter(Source.status == "ready", SourceIndex.status == "indexed"),
+                func.count().filter(indexed),
+                func.array_agg(Source.title).filter(indexed),
             )
             .select_from(Source)
             .outerjoin(
@@ -144,7 +146,7 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
         return Prepared([], [], False, 0, "no_sources")
     if not complete or (body.source_ids and complete != total):
         return Prepared([], [], False, total - complete, "sources_indexing")
-    overview = is_overview(body.question)
+    overview = is_overview(body.question, source_titles or ())
     try:
         vector = request.app.state.embedding_provider.encode_query(query)
     except QueryTooLong as exc:

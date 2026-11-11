@@ -179,6 +179,30 @@ def test_session_revoked_during_reranking_is_checked_before_response(search_stac
         ("Summarize RFC 9110, section 13.", False),
         ("Summarize this document’s key findings.", True),
         ("Give an overview of this document's main ideas about cache validation.", False),
+        ("Give an overview of RFC 9110", True),
+        ("Summarize RFC 9110's main ideas", True),
+        ("Please provide an overview of RFC‑9110.", True),
+        ("SUMMARIZE RFC 9110’S MAIN IDEAS!", True),
+        ("Give an overview of this document's main ideas", True),
+        ("What are the main ideas in the uploaded PDF?", True),
+        ("Could you summarize it in plain English?", True),
+        ("Summarize the main ideas.", True),
+        ("Give three insights in plain English.", True),
+        ("Please outline RFC-9110.", True),
+        ("Overview: RFC 9110, in plain English.", True),
+        ("Summarize RFC 9110 for beginners.", True),
+        ("Summarize its main ideas.", True),
+        ('Give an overview of “RFC 9110”.', True),
+        ("Explain RFC 9110's conditional requests", False),
+        ("Give an overview of RFC 9110's ETag behavior", False),
+        ("Give an overview of RFC 9110’s ETag behavior.", False),
+        ("Give an overview of this document's main ideas related to ETags", False),
+        ("Summarize the document's section on conditional requests", False),
+        ("Summarize it, focusing on cache validation.", False),
+        ("What are its main ideas concerning conditional requests?", False),
+        ('Give an overview of "conditional requests".', False),
+        ("Overview: ETags.", False),
+        ("Give an overview of RFC 9110 for cache validation.", False),
         ("Give an overview of If-None-Match.", False),
         ("Summarize the If-None-Match behavior in RFC 9110.", False),
         ("Give three insights about cache validation.", False),
@@ -190,6 +214,17 @@ def test_session_revoked_during_reranking_is_checked_before_response(search_stac
 )
 def test_overview_intent_keeps_specific_topics_on_the_retrieval_path(question, broad):
     assert is_overview(question) is broad
+
+
+def test_overview_recognizes_an_indexed_title_without_accepting_topic_suffixes():
+    titles = ["RFC 9110 (HTTP Semantics)", "HTTP Field Guide"]
+    assert is_overview("Summarize HTTP Field Guide.", titles)
+    assert is_overview("Give an overview of “HTTP Field Guide”.", titles)
+    assert is_overview("Summarize the HTTP Field Guide.", titles)
+    assert not is_overview('Give an overview of "HTTP Field Guide", limited to caching.', titles)
+    assert is_overview("Give an overview of RFC 9110 (HTTP Semantics).", titles)
+    assert not is_overview("Summarize HTTP Field Guide with a focus on ETags.", titles)
+    assert not is_overview("Give an overview of RFC 9110 (conditional requests).", titles)
 
 
 def test_expression_index_is_usable_and_tracks_replaced_text_transactionally(search_stack):

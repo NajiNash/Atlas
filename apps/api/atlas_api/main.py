@@ -19,6 +19,7 @@ from atlas_api.database import make_engine
 from atlas_api.embedding_provider import HttpEmbeddingProvider
 from atlas_api.ingestion_queue import queue
 from atlas_api.llm_provider import HTTPProvider
+from atlas_api.rerank_provider import HttpReranker, ThreadReranker
 from atlas_api.routes import router
 from atlas_api.search_routes import router as search_router
 from atlas_api.source_routes import UPLOAD_PATH
@@ -58,12 +59,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await llm.client.aclose()
         engine.dispose()
 
-    app = FastAPI(title="Atlas API", version="0.5.0", lifespan=lifespan)
+    app = FastAPI(title="Atlas API", version="0.6.0", lifespan=lifespan)
     app.state.engine = engine
     app.state.settings = settings
     app.state.source_queue = delivery
     app.state.upload_slots = anyio.CapacityLimiter(settings.max_concurrent_uploads)
     app.state.embedding_provider = HttpEmbeddingProvider(settings.embedding_url)
+    app.state.reranker = ThreadReranker(HttpReranker(settings.rerank_url))
     app.state.search_slots = BoundedSemaphore(2)
     app.state.llm = llm
     app.include_router(router)

@@ -5,7 +5,13 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { pdfFixture } from "./pdf-fixture.ts";
 
-const api = "http://127.0.0.1:8000";
+const api = process.env.ATLAS_TEST_API_URL || "http://127.0.0.1:8000";
+const verifyReranker = process.env.ATLAS_RERANK_E2E === "1";
+if (verifyReranker) {
+  assert.ok(process.env.COMPOSE_PROJECT_NAME?.startsWith("atlas-m06"),
+    "Reranker lifecycle checks require an isolated M06 Compose project");
+  assert.notEqual(new URL(api).port, "8000", "Do not target the working API");
+}
 const workspaceName = "Semantic restart smoke check";
 const query = "How do shoreline trees protect settlements from high water?";
 let cookie;
@@ -72,6 +78,30 @@ try {
   assert.equal(before.items[0].source_id, source.id);
   assert.equal(before.items[0].page_number, 2);
   assert.match(before.items[0].text, /Mangrove roots/);
+
+  if (verifyReranker) {
+    const scored = await request(`${path}/search`, "POST", { query });
+    assert.equal(scored.headers.get("X-Atlas-Rerank"), "applied");
+    execFileSync("docker", ["compose", "stop", "reranker"], { stdio: "inherit", timeout: 30000 });
+    try {
+      const fallbackResponse = await request(`${path}/search`, "POST", { query });
+      assert.ok(["unavailable", "timeout"].includes(fallbackResponse.headers.get("X-Atlas-Rerank")));
+      const fallback = await json(fallbackResponse, 200);
+      assert.equal(fallback.items[0].source_id, source.id);
+      assert.equal(fallback.items[0].page_number, 2);
+      assert.deepEqual(fallback.items.map((item) => item.chunk_id).sort(),
+        before.items.map((item) => item.chunk_id).sort());
+    } finally {
+      execFileSync("docker", ["compose", "up", "-d", "--no-deps", "reranker"], {
+        stdio: "inherit", timeout: 30000,
+      });
+    }
+    await until(async () => {
+      const response = await request(`${path}/search`, "POST", { query });
+      return response.status === 200 && response.headers.get("X-Atlas-Rerank") === "applied";
+    }, "the restored pinned reranker");
+    console.log("Real reranker scoring, unavailable-service hybrid fallback and model restart passed.");
+  }
 
   execFileSync("docker", ["compose", "restart", "api", "embedding", "indexer"], {
     stdio: "inherit",

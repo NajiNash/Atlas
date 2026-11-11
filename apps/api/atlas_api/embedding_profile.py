@@ -31,3 +31,9 @@ JOB_SECONDS = 90
 
 class QueryTooLong(Exception):
     pass
+
+
+def validate_query_text(value: str) -> str:
+    if '\x00' in value or any(0xD800 <= ord(character) <= 0xDFFF for character in value):
+        raise ValueError('Use valid Unicode text without null characters')
+    return value

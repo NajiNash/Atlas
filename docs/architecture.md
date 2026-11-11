@@ -74,3 +74,21 @@ invalidates its history snapshot on failure as well as success. If transport
 cancellation is still settling, it polls only the identified interrupted turn
 until the server reports a terminal state; it does not mark other ongoing turns
 failed or persist a client-invented completion state.
+
+## M06 shared hybrid retrieval
+
+Search and focused chat now call `hybrid_retrieval.retrieve`: independently scoped
+vector and PostgreSQL full-text channels, stable chunk-ID deduplication, RRF, and
+a private pinned CPU cross-encoder. A single read-only snapshot keeps channel
+eligibility/counts consistent during indexing. No transaction is held while the
+model runs; live eligibility and caller authorization are checked again afterward.
+Chat neighbors are offered to the reranker within its 24-candidate budget rather
+than appended after ranking. Broad-document requests keep their dispersed sampler.
+
+Revision 0010 adds only a GIN expression index over existing plaintext. PostgreSQL
+maintains it with the chunk transaction; no embedding rewrite, source mutation or
+new domain table is needed. Reranking has an independent resource cap and can fail
+to an observable authorized hybrid fallback without making API readiness depend
+on its model. M05's inherited dependency registration, deletion triggers, writer
+fence, quotation validation and atomic publication are unchanged. See
+[M06 boundaries and measurements](m06-hybrid-retrieval.md).

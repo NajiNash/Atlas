@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from atlas_api.embedding_profile import validate_query_text
 from atlas_api.retrieval import Passage
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -27,6 +28,11 @@ class ChatInput(BaseModel):
     request_id: UUID
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     source_ids: list[UUID] = Field(default_factory=list, max_length=8)
+
+    @field_validator('question')
+    @classmethod
+    def valid_question(cls, value: str) -> str:
+        return validate_query_text(value)
 
     @field_validator("source_ids")
     @classmethod

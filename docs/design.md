@@ -58,3 +58,16 @@ form grid stacks on narrow screens and long titles, URLs, and excerpts wrap.
 The workspace adds an editorial research desk above the existing semantic search. Private inquiries form a narrow navigation column; source choices, questions, provisional output and inspectable references occupy the reading column. Charcoal surfaces, chartreuse accents, existing type and native scrolling preserve Atlas's visual language. Mobile navigation scrolls horizontally; the content remains a single reading column.
 
 Provider identity and hosted-data disclosure are visible. Output stays plain text, with buttons only for server-backed citations. Progress and errors have accessible live regions, the composer has a persistent label, Stop generation remains visible during inference, and citation inspection restores focus through the existing source viewer. No new animation is needed.
+
+## M06 passage finding
+
+The passage finder keeps its existing layout and Atlas typography. Results follow
+the final relevance order and retain source/page/excerpt metadata. Raw cosine
+values are no longer presented as if they determined that order. Each result's
+Open passage button uses the existing source viewer and restores keyboard focus
+on close. Citation and search buttons share one cancellable viewer lookup. The
+latest selection owns the lookup, and the visible excerpt keeps its own focus
+target until another excerpt opens. Editing a query cancels the old request, clears its results immediately,
+and prevents late responses from replacing a newer result. Workspace changes
+remount the search state. Existing loading/error/empty states and native mobile
+scrolling remain; no new decorative motion or model internals enter the user flow.

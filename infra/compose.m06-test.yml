@@ -1,0 +1,24 @@
+# Run with `docker compose -p atlas-m06-test -f docker-compose.yml -f infra/compose.m06-test.yml`.
+# Separate database, Redis and source volumes; read/write model cache reuse only.
+services:
+  db:
+    ports: !reset []
+  web:
+    ports: !override ["127.0.0.1:3010:3000"]
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8010
+      ATLAS_CORS_ORIGINS: '["http://localhost:3010","http://localhost:3000"]'
+  migrate:
+    environment:
+      ATLAS_CORS_ORIGINS: '["http://localhost:3010","http://localhost:3000"]'
+  api:
+    ports: !override ["127.0.0.1:8010:8000"]
+    environment:
+      ATLAS_CORS_ORIGINS: '["http://localhost:3010","http://localhost:3000"]'
+volumes:
+  atlas_model_cache:
+    external: true
+    name: atlas_atlas_model_cache
+  atlas_ollama:
+    external: true
+    name: atlas_atlas_ollama

@@ -13,6 +13,13 @@ regressions cover the full RFC 9110 HTML webpage as well as PDFs; interrupted
 answers reconcile their saved terminal state before retry.
 See [acceptance evidence and operating limits](docs/m05-rag-chat.md#acceptance-evidence).
 
+Milestone 06 combines authorized PostgreSQL full-text and vector candidates with
+reciprocal-rank fusion and a pinned local CPU reranker. Search and focused chat
+share the pipeline; broad document overviews retain dispersed sampling. Search
+results open their exact source passages. Reranker failures fall back to authorized
+hybrid results. See [M06 architecture, measurements and safe upgrade](docs/m06-hybrid-retrieval.md)
+and the [versioned retrieval comparison](docs/evaluations/m06-retrieval.json).
+
 ## Run on Windows 11
 
 Install Git, VS Code, and Docker Desktop with the WSL2 backend; switch Docker to Linux containers and ensure it is running. In PowerShell, from the repository root:
@@ -21,6 +28,8 @@ For an existing M04 database, see [M05 migration safety and setup](docs/m05-rag-
 
 For an existing M05 installation, follow the [read-only preflight and writer-drain
 upgrade procedure](docs/m05-rag-chat.md#upgrade-an-existing-m05-installation).
+M06 adds one transactional GIN expression index, without rewriting sources or
+re-embedding. Retain a verified backup before applying its migration.
 Ambiguous legacy history blocks the upgrade without erasing answers; never
 override that check by resetting the database or removing volumes.
 

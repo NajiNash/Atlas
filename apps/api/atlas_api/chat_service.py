@@ -11,6 +11,7 @@ from uuid import UUID
 import anyio
 from fastapi import HTTPException, Request
 from sqlalchemy import and_, func, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from atlas_api.chat_contracts import ChatInput, CitationView
@@ -19,19 +20,19 @@ from atlas_api.chat_store import owned, turn_view
 from atlas_api.embedding_models import SourceIndex
 from atlas_api.embedding_profile import QueryTooLong
 from atlas_api.embedding_provider import InferenceUnavailable
+from atlas_api.hybrid_retrieval import retrieve
 from atlas_api.indexing import PROFILE_ID
-from atlas_api.llm_provider import MAX_ANSWER_CHARS, Generation, GenerationError
-from atlas_api.models import Membership, now
+from atlas_api.llm_provider import MAX_ANSWER_CHARS, Generation, GenerationError, token_bound
+from atlas_api.models import now
 from atlas_api.rag_context import (
-    OVERVIEW,
     build_prompt,
     contextual_query,
     focused_schema,
     focused_sentences,
+    is_overview,
     overview_messages,
     overview_passages,
     overview_schema,
-    passage,
     render_insight,
     resolve_selection,
     select_context,
@@ -39,7 +40,7 @@ from atlas_api.rag_context import (
     selection_schema,
     validate_answer,
 )
-from atlas_api.retrieval import Passage, rank_passages
+from atlas_api.retrieval import Passage
 from atlas_api.source_models import Source, SourceChunk
 
 SAFE_ERRORS = {
@@ -127,10 +128,12 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
         scope = (Source.workspace_id == workspace_id,)
         if body.source_ids:
             scope += (Source.id.in_(body.source_ids),)
-        total, complete = db.execute(
+        indexed = and_(Source.status == "ready", SourceIndex.status == "indexed")
+        total, complete, source_titles = db.execute(
             select(
                 func.count(),
-                func.count().filter(Source.status == "ready", SourceIndex.status == "indexed"),
+                func.count().filter(indexed),
+                func.array_agg(Source.title).filter(indexed),
             )
             .select_from(Source)
             .outerjoin(
@@ -143,53 +146,52 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
         return Prepared([], [], False, 0, "no_sources")
     if not complete or (body.source_ids and complete != total):
         return Prepared([], [], False, total - complete, "sources_indexing")
-    overview = bool(OVERVIEW.search(body.question))
+    overview = is_overview(body.question, source_titles or ())
     try:
         vector = request.app.state.embedding_provider.encode_query(query)
     except QueryTooLong as exc:
         raise GenerationError("context_limit") from exc
     except InferenceUnavailable as exc:
         raise GenerationError("retrieval_unavailable") from exc
+    def live() -> None:
+        check_live(request, workspace_id, body, turn_id, [])
+
+    retrieval_status = 'overview'
+    if not overview:
+        try:
+            found = retrieve(request.app.state.engine, user_id, workspace_id, query, vector,
+                             request.app.state.reranker, 24, body.source_ids, live, adjacent=True)
+        except DBAPIError as exc:
+            raise GenerationError('retrieval_unavailable') from exc
+        candidates = found.items
+        retrieval_status = found.rerank_status
     with Session(request.app.state.engine) as db:
         owned(db, request, workspace_id, body.conversation_id)
-        candidates = rank_passages(db, user_id, workspace_id, vector, 15, body.source_ids).items
-        if body.source_ids and len(body.source_ids) > 1:
-            for source_id in body.source_ids:
-                candidates += rank_passages(db, user_id, workspace_id, vector, 3, [source_id]).items
         if overview:
             candidates = overview_passages(db, user_id, workspace_id, body.source_ids)
-        else:
-            # Bounded adjacent passages recover explanations split across M03 chunks.
-            for parent in candidates[:4]:
-                rows = db.execute(
-                    select(Source, SourceChunk)
-                    .join(SourceChunk, SourceChunk.source_id == Source.id)
-                    .join(Membership, Membership.workspace_id == Source.workspace_id)
-                    .join(
-                        SourceIndex,
-                        and_(
-                            SourceIndex.source_id == Source.id,
-                            SourceIndex.profile_id == PROFILE_ID,
-                            SourceIndex.status == "indexed",
-                        ),
-                    )
-                    .where(
-                        Source.id == parent.source_id,
-                        Source.workspace_id == workspace_id,
-                        Source.status == "ready",
-                        Membership.user_id == user_id,
-                        SourceChunk.ordinal.between(max(0, parent.ordinal - 1), parent.ordinal + 1),
-                    )
-                    .limit(3)
+    cover_sources = not overview and len(body.source_ids) > 1
+    prompt_context = settings.llm_context_tokens - (0 if overview or cover_sources else 1024)
+    output_budget = settings.llm_output_tokens
+    while True:
+        max_bytes = 4400 if overview else min(4400, settings.llm_context_tokens // 2)
+        try:
+            if cover_sources:
+                base = build_prompt(
+                    body.question, [], history, False, prompt_context, output_budget
                 )
-                candidates += [
-                    passage(source, chunk, parent.similarity - 0.02) for source, chunk in rows
-                ]
-    evidence = select_context(
-        candidates, "" if overview else query,
-        max_bytes=4400 if overview else min(4400, settings.llm_context_tokens // 2),
-        overview=overview,
-    )
+                selection_base = selection_prompt(base, prompt_context, output_budget)
+                prompt_overhead = max(token_bound(base), token_bound(selection_base))
+                max_bytes = min(max_bytes, prompt_context - output_budget - prompt_overhead)
+            evidence = select_context(
+                candidates, "" if overview else query, max_bytes=max_bytes,
+                overview=overview, cover_sources=cover_sources,
+            )
+            break
+        except GenerationError:
+            if not (cover_sources and history):
+                raise
+            # Drop old wording before giving up a selected document's evidence.
+            history.pop(0)
     if not evidence:
         return Prepared([], [], overview, total - complete, "insufficient_evidence")
     while evidence:
@@ -199,11 +201,13 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
                 evidence,
                 history,
                 overview,
-                settings.llm_context_tokens - (0 if overview else 1024),
-                settings.llm_output_tokens,
+                prompt_context,
+                output_budget,
             )
             break
         except GenerationError:
+            if cover_sources:
+                raise
             if overview and history:
                 # Fresh document evidence takes priority over old conversational wording.
                 history.pop(0)
@@ -222,6 +226,8 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
         turn.retrieval_metadata = {
             **turn.retrieval_metadata,
             "context_chunks": sorted(map(str, dependencies)),
+            "retrieval_strategy": 'overview' if overview else 'hybrid',
+            "rerank_status": retrieval_status,
         }
     return Prepared(evidence, messages, overview, total - complete, None,
                     dependency_chunks=dependencies)

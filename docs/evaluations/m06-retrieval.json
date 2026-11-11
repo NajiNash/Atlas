@@ -1,0 +1,156 @@
+{
+  "date": "2026-11-10",
+  "implementation_commit": "5b2c0aa47c541041fa6847f5a16493e273a6554d",
+  "baseline_commit": "bfd96afaa5aeecb062251b4d5d4c62d030a029c3",
+  "corpus_sha256": "0a3054d2fdb81e57d6a8b7e31cc58b26fd80eea185b000a8ef9207ba1464224f",
+  "baseline_before_implementation": {
+    "recall_at_5": 0.9848484848484849,
+    "mrr": 0.9696969696969697,
+    "ndcg_at_5": 0.9665150871558803,
+    "mean_seconds": 0.04221111111111111
+  },
+  "reranker": {
+    "model": "cross-encoder/ms-marco-MiniLM-L6-v2",
+    "revision": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+    "license": "Apache-2.0",
+    "max_candidates": 24,
+    "pair_tokens": 384,
+    "query_tokens": 128,
+    "batch_size": 2,
+    "cpu_limit": 2,
+    "memory_limit_mib": 768,
+    "initial_four_pair_cgroup_peak_mib": 743.01,
+    "final_process_peak_rss_mib": 513.09,
+    "final_process_rss_mib": 508.28,
+    "memory_note": "RSS includes shared pages; cgroup page-cache charging differs across restarted containers."
+  },
+  "runtime": {
+    "platform": "Windows Docker Desktop, CPU only",
+    "python": "3.13.18",
+    "torch": "2.15.0+cpu",
+    "transformers": "5.22.1",
+    "sentence_transformers": "6.2.0"
+  },
+  "sets": {
+    "mixed": {
+      "queries": 36,
+      "labeled_queries": 33,
+      "modes": {
+        "semantic": {
+          "recall_at_5": 0.9848484848484849,
+          "mrr": 0.9696969696969697,
+          "ndcg_at_5": 0.9665150871558803,
+          "mean_seconds": 0.037927777777777776,
+          "p95_seconds": 0.056725000000000005
+        },
+        "lexical": {
+          "recall_at_5": 0.30303030303030304,
+          "mrr": 0.30303030303030304,
+          "ndcg_at_5": 0.30303030303030304,
+          "mean_seconds": 0.03786111111111111,
+          "p95_seconds": 0.05505
+        },
+        "hybrid": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9696969696969697,
+          "ndcg_at_5": 0.9782378994963209,
+          "mean_seconds": 0.04465277777777778,
+          "p95_seconds": 0.06495
+        },
+        "reranked": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_5": 0.9990141813178536,
+          "mean_seconds": 0.8445416666666666,
+          "p95_seconds": 1.058275
+        }
+      },
+      "encoded_text_sha256": "87152b1f6ac8fc3168238adcd10eb0c8365ad54e669a09feef6711a5e9f0e698"
+    },
+    "pdf_roundtrip": {
+      "queries": 36,
+      "labeled_queries": 33,
+      "modes": {
+        "semantic": {
+          "recall_at_5": 0.9848484848484849,
+          "mrr": 0.9696969696969697,
+          "ndcg_at_5": 0.9665150871558803,
+          "mean_seconds": 0.04493888888888889,
+          "p95_seconds": 0.06339999999999998
+        },
+        "lexical": {
+          "recall_at_5": 0.30303030303030304,
+          "mrr": 0.30303030303030304,
+          "ndcg_at_5": 0.30303030303030304,
+          "mean_seconds": 0.04398055555555556,
+          "p95_seconds": 0.0613
+        },
+        "hybrid": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9696969696969697,
+          "ndcg_at_5": 0.9782378994963209,
+          "mean_seconds": 0.052686111111111114,
+          "p95_seconds": 0.06887499999999999
+        },
+        "reranked": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_5": 0.9990141813178536,
+          "mean_seconds": 0.9515861111111111,
+          "p95_seconds": 1.249375
+        }
+      },
+      "encoded_text_sha256": "87152b1f6ac8fc3168238adcd10eb0c8365ad54e669a09feef6711a5e9f0e698"
+    },
+    "full_rfc_html": {
+      "queries": 9,
+      "labeled_queries": 8,
+      "modes": {
+        "semantic": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9166666666666666,
+          "ndcg_at_5": 0.9087582118353678,
+          "mean_seconds": 0.04304444444444445,
+          "p95_seconds": 0.056220000000000006
+        },
+        "lexical": {
+          "recall_at_5": 0.5625,
+          "mrr": 0.5416666666666666,
+          "ndcg_at_5": 0.5041084977392057,
+          "mean_seconds": 0.07376666666666666,
+          "p95_seconds": 0.11132
+        },
+        "hybrid": {
+          "recall_at_5": 0.9375,
+          "mrr": 0.9375,
+          "ndcg_at_5": 0.9133216995478411,
+          "mean_seconds": 0.07865555555555556,
+          "p95_seconds": 0.10955999999999999
+        },
+        "reranked": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9375,
+          "ndcg_at_5": 0.9351593323882765,
+          "mean_seconds": 1.3402888888888889,
+          "p95_seconds": 1.5165799999999998
+        }
+      },
+      "source_checksum": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5"
+    }
+  },
+  "quality_gates": {
+    "minimum_mrr_gain": 0.01,
+    "ndcg_not_lower": true,
+    "no_per_query_recall_at_5_loss": true
+  },
+  "notes": [
+    "Unknown-answer queries are excluded from ranking means and included in latency means.",
+    "The primary corpus and relevance labels were frozen before implementation.",
+    "One full-RFC gold definition moved from rank 1 to 2; the adjacent retry/logging explanation ranked first. Labels were not changed.",
+    "Negative and relevant cross-encoder scores overlap; logits are not calibrated answerability probabilities.",
+    "Model and data are English-focused. Timings are finite warm observations, not universal accuracy or latency guarantees.",
+    "Reports contain public or synthetic data only. No original user data was used for destructive tests.",
+    "The original Windows baseline file used CRLF; the committed fixture uses LF. Parsed JSON, passage text and labels are identical."
+  ],
+  "baseline_windows_file_sha256": "68c53695a0225a16ca81d1f3902d0067b564bd01f70759e56df613ebfb240219"
+}

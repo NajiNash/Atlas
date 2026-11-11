@@ -21,6 +21,7 @@ from atlas_api.chat_store import claim
 from atlas_api.llm_provider import GenerationError
 from atlas_api.models import Membership, User
 from atlas_api.source_models import Source
+from atlas_api.source_text import Segment, chunk_text
 
 
 class ScriptedProvider:
@@ -429,7 +430,12 @@ def test_selection_abstention_does_not_generate_a_provisional_claim(chat):
     assert provider.answer not in turn["answer"]
 
 
-def test_overview_samples_source_order_without_ranking_generic_question_words(chat):
+@pytest.mark.parametrize("question", [
+    "What are the most interesting insights in this document?",
+    "Give an overview of this document's main ideas.",
+    "Summarize HTTP Field Guide.",
+])
+def test_overview_samples_source_order_without_ranking_generic_question_words(chat, question):
     client, engine, provider, workspace, _, _ = chat
     source = ready_source(
         engine,
@@ -439,19 +445,61 @@ def test_overview_samples_source_order_without_ranking_generic_question_words(ch
             "Safe methods are defined by requested semantics, and are also idempotent methods.",
         ],
     )
+    with Session(engine) as db, db.begin():
+        db.get(Source, source).title = "HTTP Field Guide"
     indexing.reconcile(engine, client.app.state.source_queue)
     indexing.process(engine, client.app.state.embedding_provider, source, 1)
     stream = events(
         send(
             chat,
             source_ids=[str(source)],
-            question="What are the most interesting insights in this document?",
+            question=question,
         )
     )
     assert stream[-1]["type"] == "done" and stream[-1]["outcome"] == "overview"
     evidence = [item for messages in provider.messages
                 for item in json.loads(messages[-1]["content"])["EVIDENCE"]]
     assert [item["page"] for item in evidence] == [1, 2]
+
+
+@pytest.mark.parametrize(("filler", "context_tokens"), [
+    ("Personnel must review the schedule before leaving. ", 8192),
+    ('Use <internal> and "verified" labels in the schedule. ', 8192),
+    ('Use <internal> and "verified" labels in the schedule. ', 4096),
+])
+def test_focused_prompt_keeps_short_selected_source_when_first_chunk_is_long(
+    chat, filler, context_tokens
+):
+    client, engine, provider, workspace, _, conversation = chat
+    client.app.state.settings.chunk_chars = 4000
+    client.app.state.settings.llm_context_tokens = context_tokens
+    long_text = ("The Aurora laboratory opens at 08:00 on weekdays. " + filler * 100)[:3970]
+    (chunk,) = chunk_text([Segment(long_text, 1)], 4000, 150)
+    short_text = "The second schedule says the laboratory opens at 09:00 on weekdays."
+    large = ready_source(engine, workspace, [chunk.text])
+    small = ready_source(engine, workspace, [short_text])
+    indexing.reconcile(engine, client.app.state.source_queue)
+    for source_id in (large, small):
+        indexing.process(engine, client.app.state.embedding_provider, source_id, 1)
+
+    class RankLongFirst:
+        def score(self, query, texts):
+            assert chunk.text in texts and short_text in texts
+            return [float(text == chunk.text) for text in texts]
+
+    client.app.state.reranker = RankLongFirst()
+    provider.answer = "The schedules disagree between 08:00 and 09:00 [S1] [S2]."
+    stream = events(send(chat, source_ids=[str(large), str(small)],
+                         question="Compare both laboratory schedules and give both opening times."))
+    assert stream[-1]["type"] == "done", stream[-1]
+    evidence = json.loads(provider.messages[0][-1]["content"])["EVIDENCE"]
+    assert len(evidence) == 2
+    assert evidence[0]["excerpt"].startswith("The Aurora laboratory opens at 08:00")
+    assert chunk.text.startswith(evidence[0]["excerpt"])
+    assert evidence[1]["excerpt"] == short_text
+    turn = client.get(f"/workspaces/{workspace}/conversations/{conversation}").json()["turns"][0]
+    assert turn["status"] == "complete"
+    assert {item["source_id"] for item in turn["citations"]} == {str(large), str(small)}
 
 
 def test_embedding_query_limit_is_distinct_from_inference_outage(chat):
@@ -642,3 +690,20 @@ def test_real_html_quote_failure_is_terminal_before_error_and_retry_preserves_hi
     assert [turn["status"] for turn in history] == ["failed", "complete"]
     assert history[0]["outcome"] == "invalid_citations" and history[0]["answer"] is None
     assert history[0]["citations"] == [] and history[1]["answer"] == retry[-1]["text"]
+
+
+def test_retrieval_database_failure_is_terminal_and_does_not_expose_internal_text(
+    chat, monkeypatch,
+):
+    from sqlalchemy.exc import DBAPIError
+
+    def unavailable(*args, **kwargs):
+        raise DBAPIError('private query', {}, Exception('private database details'))
+
+    monkeypatch.setattr('atlas_api.chat_service.retrieve', unavailable)
+    stream = events(send(chat))
+    assert stream[-1]['type'] == 'error' and stream[-1]['code'] == 'retrieval_unavailable'
+    assert 'private' not in json.dumps(stream)
+    client, _, _, workspace, _, conversation = chat
+    turn = client.get(f'/workspaces/{workspace}/conversations/{conversation}').json()['turns'][-1]
+    assert turn['status'] == 'failed' and turn['answer'] is None and turn['citations'] == []

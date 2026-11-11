@@ -6,7 +6,8 @@ permissions:
 jobs:
   real-rag:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Includes M06 corpus/PDF/full-HTML evaluations in addition to M05 generation.
+    timeout-minutes: 40
     env:
       ATLAS_TEST_MODEL_CACHE: ${{ github.workspace }}/.tmp/ci-model-cache
       ATLAS_TEST_OLLAMA_CACHE: ${{ github.workspace }}/.tmp/ci-ollama
@@ -16,7 +17,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .tmp/ci-model-cache
-          key: atlas-model-${{ runner.os }}-${{ hashFiles('apps/api/atlas_api/embedding_profile.py', 'infra/embedding-requirements.lock') }}
+          key: atlas-model-${{ runner.os }}-${{ hashFiles('apps/api/atlas_api/embedding_profile.py', 'apps/api/atlas_api/rerank_profile.py', 'infra/embedding-requirements.lock') }}
       - uses: actions/cache@v4
         with:
           path: .tmp/ci-ollama
@@ -25,23 +26,35 @@ jobs:
         run: |
           mkdir -p "$ATLAS_TEST_MODEL_CACHE" "$ATLAS_TEST_OLLAMA_CACHE"
           sudo chown -R 1000:1000 "$ATLAS_TEST_MODEL_CACHE"
-          docker compose --profile llm up --build -d --wait --wait-timeout 300 api worker recovery indexer ollama
+          docker compose --profile llm up --build -d --wait --wait-timeout 300 api worker recovery indexer reranker ollama
           docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
       - name: Evaluate real generation and evidence retention
         run: |
           docker compose exec -T api python scripts/evaluate_rag.py
           docker compose exec -T api python scripts/evaluate_overview.py
           docker compose exec -T api python scripts/evaluate_overview.py --rfc-html --repeats 2
+      - name: Compare real hybrid retrieval and reranking
+        run: |
+          docker compose exec -T api python -m scripts.check_reranker
+          docker compose exec -T db createdb -U atlas atlas_m06_eval
+          docker compose exec -T -e ATLAS_DATABASE_URL=postgresql+psycopg://atlas:atlas_local@db:5432/atlas_m06_eval api python -m scripts.evaluate_retrieval --output /tmp/m06-retrieval.json
+          docker compose exec -T -e ATLAS_DATABASE_URL=postgresql+psycopg://atlas:atlas_local@db:5432/atlas_m06_eval api python -m scripts.evaluate_retrieval --extract-pdf --output /tmp/m06-pdf-retrieval.json
+          docker compose exec -T api python -m scripts.evaluate_rfc_retrieval --output /tmp/m06-rfc-retrieval.json
       - name: Collect public and synthetic evaluation reports
         if: always()
         run: |
           docker compose cp api:/tmp/atlas-m05-evaluation.json .tmp/m05-evaluation.json || true
           docker compose cp api:/tmp/atlas-m05-overview-evaluation.json .tmp/m05-overview-evaluation.json || true
+          docker compose cp api:/tmp/m06-retrieval.json .tmp/m06-retrieval.json || true
+          docker compose cp api:/tmp/m06-pdf-retrieval.json .tmp/m06-pdf-retrieval.json || true
+          docker compose cp api:/tmp/m06-rfc-retrieval.json .tmp/m06-rfc-retrieval.json || true
           sudo chown -R "$(id -u):$(id -g)" "$ATLAS_TEST_MODEL_CACHE" "$ATLAS_TEST_OLLAMA_CACHE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: real-rag-evaluation
-          path: .tmp/m05*-evaluation.json
-      - run: docker compose logs --tail 70 api ollama indexer embedding
+          path: |
+            .tmp/m05*-evaluation.json
+            .tmp/m06*-retrieval.json
+      - run: docker compose logs --tail 70 api ollama indexer embedding reranker
         if: failure()

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -178,15 +179,17 @@ function SourcePreview({
   );
 }
 
-export function SourceLibrary({
-  workspaceId,
-  workspaceName,
-  owner,
-}: {
+interface SourceLibraryProps {
   workspaceId: string;
   workspaceName: string;
   owner: boolean;
-}) {
+}
+
+export function SourceLibrary(props: SourceLibraryProps) {
+  return <WorkspaceSourceLibrary key={props.workspaceId} {...props} />;
+}
+
+function WorkspaceSourceLibrary({ workspaceId, workspaceName, owner }: SourceLibraryProps) {
   const router = useRouter();
   const base = `/workspaces/${workspaceId}/sources`;
   const [page, setPage] = useState<Page<Source> | null>(null);
@@ -199,21 +202,32 @@ export function SourceLibrary({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
-  const [preview, setPreview] = useState<Source | null>(null);
-  const [previewOffset, setPreviewOffset] = useState(0);
+  const [preview, setPreview] = useState<{
+    source: Source; ordinal: number; trigger: HTMLButtonElement; version: number;
+  } | null>(null);
   const [deleting, setDeleting] = useState<Source | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const action = useRef<AbortController | null>(null);
-  const excerptTrigger = useRef<HTMLButtonElement | null>(null);
+  const previewVersion = useRef(0);
+  const previewRequest = useRef<{ sourceId: string; controller: AbortController } | null>(null);
+  const cancelPreviewRequest = useCallback((sourceId?: string) => {
+    const pending = previewRequest.current;
+    if (pending && (sourceId === undefined || pending.sourceId === sourceId)) {
+      previewRequest.current = null;
+      pending.controller.abort();
+    }
+  }, []);
   const handleExpired = useCallback(() => {
     action.current?.abort();
+    cancelPreviewRequest();
     setPage(null);
     setPreview(null);
     setSignedOut(true);
     if (dialog.current?.open) dialog.current.close();
     router.replace("/login?expired=1");
-  }, [router]);
+  }, [cancelPreviewRequest, router]);
 
+  useLayoutEffect(() => () => cancelPreviewRequest(), [cancelPreviewRequest]);
   useEffect(() => () => action.current?.abort(), []);
   useEffect(() => {
     if (signedOut) return;
@@ -315,6 +329,38 @@ export function SourceLibrary({
     });
   }
 
+  async function inspectPassage(
+    { source_id, ordinal }: { source_id: string; ordinal: number },
+    trigger: HTMLButtonElement,
+  ) {
+    cancelPreviewRequest();
+    const pending = { sourceId: source_id, controller: new AbortController() };
+    previewRequest.current = pending;
+    try {
+      const source = await atlasApi<Source>(
+        `${base}/${source_id}`, "GET", undefined, pending.controller.signal,
+      );
+      if (previewRequest.current === pending) {
+        setError("");
+        openPreview(source, ordinal, trigger);
+      }
+    } catch (cause) {
+      if (previewRequest.current !== pending) return;
+      if (expired(cause)) handleExpired();
+      else {
+        setPreview(null);
+        setSearchVersion((value) => value + 1);
+        setError("This source passage is no longer available.");
+      }
+    } finally {
+      if (previewRequest.current === pending) previewRequest.current = null;
+    }
+  }
+
+  function openPreview(source: Source, ordinal: number, trigger: HTMLButtonElement) {
+    setPreview({ source, ordinal, trigger, version: ++previewVersion.current });
+  }
+
   if (signedOut) return <p role="status">Returning to login…</p>;
   return (
     <section
@@ -334,18 +380,9 @@ export function SourceLibrary({
       </header>
       <ResearchAssistant key={`chat-${searchVersion}`} workspaceId={workspaceId}
         sources={page?.items ?? []} onExpired={handleExpired}
-        onCitation={(citation, trigger) => {
-          excerptTrigger.current = trigger;
-          void atlasApi<Source>(`${base}/${citation.source_id}`).then((source) => {
-            setPreviewOffset(citation.ordinal); setPreview(source);
-          }).catch((cause: unknown) => {
-            setPreview(null);
-            setSearchVersion((value) => value + 1);
-            if (expired(cause)) handleExpired();
-            else setError("This cited source is no longer available.");
-          });
-        }} />
-      <SemanticSearch key={searchVersion} workspaceId={workspaceId} onExpired={handleExpired} />
+        onCitation={inspectPassage} />
+      <SemanticSearch key={`${workspaceId}-${searchVersion}`} workspaceId={workspaceId}
+        onExpired={handleExpired} onInspect={inspectPassage} />
       {owner && (
         <div className="library-intake">
           <form onSubmit={upload}>
@@ -482,9 +519,8 @@ export function SourceLibrary({
                     <button
                       className="text-link"
                       onClick={(event) => {
-                        excerptTrigger.current = event.currentTarget;
-                        setPreviewOffset(0);
-                        setPreview(item);
+                        cancelPreviewRequest();
+                        openPreview(item, 0, event.currentTarget);
                       }}
                     >
                       Read excerpts
@@ -569,14 +605,15 @@ export function SourceLibrary({
       )}
       {preview && (
         <SourcePreview
-          key={`${preview.id}-${previewOffset}`}
-          source={preview}
-          initialOffset={previewOffset}
+          key={preview.version}
+          source={preview.source}
+          initialOffset={preview.ordinal}
           base={base}
           onExpired={handleExpired}
           onClose={() => {
+            cancelPreviewRequest();
             setPreview(null);
-            excerptTrigger.current?.focus();
+            preview.trigger.focus();
           }}
         />
       )}
@@ -617,8 +654,10 @@ export function SourceLibrary({
             disabled={busy}
             onClick={() => {
               if (!deleting) return;
+              cancelPreviewRequest(deleting.id);
               void mutate(`${base}/${deleting.id}`, "DELETE", {}, () => {
-                if (preview?.id === deleting.id) setPreview(null);
+                cancelPreviewRequest(deleting.id);
+                setPreview((current) => current?.source.id === deleting.id ? null : current);
                 dialog.current?.close();
                 setMessage("Source deleted.");
                 setSearchVersion((value) => value + 1);

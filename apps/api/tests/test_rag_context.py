@@ -127,6 +127,36 @@ def test_focused_json_streams_only_complete_validated_sentences():
     ]["enum"] == ["S1"]
 
 
+def test_qwen_plain_source_attribution_matches_structured_citation():
+    evidence = [
+        excerpt("The Aurora laboratory opens at 08:00 every day."),
+        excerpt("The Aurora laboratory opens at 09:00 every day."),
+    ]
+    first = {
+        "text": "Source S1 states the Aurora laboratory opens at 08:00 every day.",
+        "evidence_ids": ["S1"],
+    }
+    second = {
+        "text": "Source S2 states the Aurora laboratory opens at 09:00 every day.",
+        "evidence_ids": ["S2"],
+    }
+    prefix = '{"sentences": [' + json.dumps(first) + ","
+    complete = json.dumps({"sentences": [first, second]})
+    rendered = focused_sentences(complete, evidence)
+    assert rendered == [
+        "Source S1 states the Aurora laboratory opens at 08:00 every day [S1].",
+        "Source S2 states the Aurora laboratory opens at 09:00 every day [S2].",
+    ]
+    assert focused_sentences(prefix, evidence, partial=True) == rendered[:1]
+    for wrong in (
+        {**first, "evidence_ids": ["S2"]},
+        {**first, "text": 'Source S1 says "Invented quotation.".'},
+        {**first, "text": "Source S1 makes an uncited claim. A second claim."},
+    ):
+        with pytest.raises(GenerationError, match="invalid_citations"):
+            focused_sentences(json.dumps({"sentences": [wrong]}), evidence)
+
+
 @pytest.mark.parametrize("sentence", [
     {"text": "An uncited first sentence. A second sentence.", "evidence_ids": ["S1"]},
     {"text": 'The source says "Fabricated quotation.".', "evidence_ids": ["S1"]},
@@ -290,6 +320,26 @@ def test_similar_passages_from_distinct_sources_preserve_possible_contradictions
     second = excerpt("The Aurora laboratory opens at 09:00 every day and requires an appointment.")
     selected = select_context([first, second], "Compare opening times.")
     assert {item.source_id for item in selected} == {first.source_id, second.source_id}
+
+
+def test_eight_selected_sources_fit_the_serialized_budget_and_remain_selectable():
+    question = "Compare the opening hours reported by the eight selected documents."
+    candidates = [
+        excerpt(f"Site {number} opens at 09:00. " + ('Read <policy> "notes" for changes. ' * 40))
+        for number in range(8)
+    ]
+    budget = 4400
+    context_tokens = 8192
+    output_tokens = 640
+    baseline = build_prompt(question, [], [], False, context_tokens, output_tokens)
+    evidence = select_context(candidates, question, max_bytes=budget, cover_sources=True)
+    messages = build_prompt(question, evidence, [], False, context_tokens, output_tokens)
+    assert len(messages[-1]["content"].encode()) - len(baseline[-1]["content"].encode()) <= budget
+    originals = {item.source_id: item for item in candidates}
+    assert {item.source_id for item in evidence} == originals.keys()
+    assert all(originals[item.source_id].text.startswith(item.text) for item in evidence)
+    selected = json.dumps({"evidence_ids": [f"S{index}" for index in range(1, 9)]})
+    assert resolve_selection(selected, evidence) == evidence
 
 
 def test_selection_retains_untrusted_topic_and_excludes_historical_assertions():

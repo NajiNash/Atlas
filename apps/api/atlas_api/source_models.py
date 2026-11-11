@@ -3,7 +3,18 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy import (
+    text as sql_text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from atlas_api.database import Base
@@ -57,6 +68,9 @@ class SourceChunk(Base):
         UniqueConstraint("source_id", "ordinal", name="uq_source_chunk_ordinal"),
         CheckConstraint("ordinal >= 0 AND start_offset < end_offset", name="ck_chunk_position"),
         CheckConstraint("page_number IS NULL OR page_number >= 1", name="ck_chunk_page"),
+        Index("ix_source_chunks_search", sql_text(
+            "to_tsvector('english'::regconfig, text)"
+        ), postgresql_using="gin"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

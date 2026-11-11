@@ -2,3 +2,6 @@ services:
   embedding:
     volumes:
       - ${ATLAS_TEST_MODEL_CACHE:?Set the CI model cache directory}:/model-cache
+  reranker:
+    volumes:
+      - ${ATLAS_TEST_MODEL_CACHE:?Set the CI model cache directory}:/model-cache

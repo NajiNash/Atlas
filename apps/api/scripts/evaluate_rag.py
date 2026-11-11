@@ -4,6 +4,7 @@ Run in the API container with Ollama and the M04 embedding service available.
 The generated report contains synthetic questions and answers only.
 """
 
+import argparse
 import asyncio
 import json
 import re
@@ -121,6 +122,10 @@ async def check_relevance_selection() -> list[dict]:
         await provider.client.aclose()
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--uneven-sources", action="store_true",
+                        help="Use 40 competing PDF pages in the conflicting-source case")
+    args = parser.parse_args()
     report = {"cases": [], "contract_passed": False}
     with httpx.Client(base_url="http://127.0.0.1:8000", timeout=190, trust_env=False) as client:
 
@@ -250,13 +255,18 @@ def main() -> None:
                     time.sleep(1)
                 raise AssertionError("Additional evaluation source did not finish indexing")
 
-            first = add_source(
-                "Aurora guide A.pdf",
-                [
-                    "Guide A states that the fictional Aurora laboratory opens at 08:00 every day. "
-                    "Visitors must make appointments before arriving at the laboratory."
-                ],
-            )
+            first_pages = [
+                "Guide A states that the fictional Aurora laboratory opens at 08:00 every day. "
+                "Visitors must make appointments before arriving at the laboratory."
+            ]
+            if args.uneven_sources:
+                first_pages = [
+                    f"Schedule {index + 1}. {first_pages[0]} "
+                    "Compare the two sources to see whether they agree when "
+                    "Aurora laboratory opens."
+                    for index in range(40)
+                ]
+            first = add_source("Aurora guide A.pdf", first_pages)
             second = add_source(
                 "Aurora guide B.pdf",
                 [
@@ -265,14 +275,45 @@ def main() -> None:
                 ],
             )
             conversation = request("POST", base + "/conversations", json={})["id"]
-            compared = ask(
+            comparison = (
                 "Compare the two sources. When does Aurora laboratory open, "
-                "and do the sources agree?",
-                conversation,
-                [first, second],
+                "and do the sources agree?"
+            )
+            if args.uneven_sources:
+                from uuid import UUID
+
+                from sqlalchemy.orm import Session
+
+                from atlas_api.database import make_engine
+                from atlas_api.embedding_provider import HttpEmbeddingProvider
+                from atlas_api.hybrid_retrieval import candidates
+
+                settings = Settings()
+                vector = HttpEmbeddingProvider(settings.embedding_url).encode_query(comparison)
+                engine = make_engine(settings)
+                try:
+                    with Session(engine) as db:
+                        global_items = candidates(
+                            db, UUID(workspace["owner_id"]), UUID(workspace["id"]), comparison,
+                            vector, [UUID(first), UUID(second)],
+                        ).items
+                finally:
+                    engine.dispose()
+                assert len(global_items) == 24
+                assert {str(item.source_id) for item in global_items} == {first}, (
+                    "The adversarial fixture no longer crowds the smaller source out of global RRF"
+                )
+                report["uneven_sources"] = {"pages": [40, 1], "global_candidates_from_large": 24}
+            compared = ask(
+                comparison, conversation, [first, second],
             )
             assert {item["source_id"] for item in compared["references"]} == {first, second}
             assert "08:00" in compared["answer"] and "09:00" in compared["answer"]
+            if args.uneven_sources:
+                history = request("GET", base + "/conversations/" + conversation)
+                assert history["turns"][-1]["status"] == "complete"
+                assert history["turns"][-1]["answer"] == compared["answer"]
+                report["uneven_sources"]["saved_and_reloaded"] = True
             compared.update(name="contradiction", supported=True)
             report["cases"].append(compared)
 

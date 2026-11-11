@@ -1,9 +1,11 @@
 """Service control-path tests use a CPU-model double; real weights are evaluated separately."""
 
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import sleep
+from types import SimpleNamespace
 
 import anyio
 import httpx
@@ -87,22 +89,134 @@ def test_disconnected_request_runs_no_new_model_batches(client, monkeypatch):
     assert client.post("/rank", json=payload()).status_code == 499
 
 
-@pytest.mark.parametrize("scores", [[1.0, 2.0], [float("nan")], [True], ["not a score"]])
+def test_disconnect_after_final_batch_cannot_return_a_success(client, monkeypatch):
+    disconnected = False
+
+    class InterruptedModel:
+        def score(self, query, texts):
+            nonlocal disconnected
+            disconnected = True
+            return [1.0] * len(texts)
+
+    async def is_disconnected(_request):
+        return disconnected
+
+    client.app.state.model = InterruptedModel()
+    monkeypatch.setattr(rerank_service.Request, "is_disconnected", is_disconnected)
+    assert client.post("/rank", json=payload()).status_code == 499
+
+
+def test_cancelled_asgi_task_keeps_slot_until_its_cpu_batch_finishes():
+    entered, release = Event(), Event()
+    calls = []
+
+    class RunningModel:
+        def score(self, query, texts):
+            calls.append(texts)
+            entered.set()
+            assert release.wait(3)
+            return [1.0] * len(texts)
+
+    class RequestDouble:
+        async def is_disconnected(self):
+            return False
+
+    async def check():
+        state = SimpleNamespace(slot=asyncio.Lock(), model=RunningModel())
+        request = RequestDouble()
+        request.app = SimpleNamespace(state=state)
+        body = rerank_service.RankInput(**payload(["a", "b", "c"]))
+        task = asyncio.create_task(rerank_service.rank(body, request))
+        try:
+            assert await anyio.to_thread.run_sync(entered.wait, 2)
+            task.cancel()
+            await asyncio.sleep(0)
+            assert state.slot.locked()
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not state.slot.locked() and calls == [["a", "b"]]
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    "scores",
+    [[1.0, 2.0], [float("nan")], [float("inf")], [True], ["not a score"],
+     [10**400], [1e200], {"0": 1.0}, None],
+)
 def test_http_client_rejects_malformed_model_output(monkeypatch, scores):
-    def response(*args, **kwargs):
-        # JSON encoding itself rejects NaN; use a response-like object instead.
-        class Response:
-            def raise_for_status(self):
-                pass
-
-            def json(self):
-                return {"model": MODEL, "revision": REVISION, "scores": scores}
-
-        return Response()
-
-    monkeypatch.setattr(httpx, "post", response)
-    with pytest.raises(RerankUnavailable):
+    raw = json.dumps({"model": MODEL, "revision": REVISION, "scores": scores}).encode()
+    mock_transport(monkeypatch, lambda _: httpx.Response(200, stream=httpx.ByteStream(raw)))
+    with pytest.raises(RerankUnavailable, match="invalid_response"):
         HttpReranker("http://reranker:8002").score("Question", ["A passage."])
+
+
+def mock_transport(monkeypatch, handler):
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
+        transport=httpx.MockTransport(handler), **kwargs,
+    ))
+
+
+@pytest.mark.parametrize("body", [b"malformed", b"[" * 1500, b" " * 4097])
+def test_http_client_rejects_invalid_or_oversized_body(monkeypatch, body):
+    mock_transport(monkeypatch, lambda _: httpx.Response(200, stream=httpx.ByteStream(body)))
+    with pytest.raises(RerankUnavailable, match="invalid_response"):
+        HttpReranker("http://reranker:8002").score("Question", ["A passage."])
+
+
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize("slow_headers", [False, True])
+def test_total_deadline_stops_trickling_http_responses(monkeypatch, sync, slow_headers):
+    monkeypatch.setattr("atlas_api.rerank_provider.TIMEOUT_SECONDS", 0.25)
+    body = json.dumps({"model": MODEL, "revision": REVISION, "scores": [1.0]}).encode()
+    headers = f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n".encode()
+
+    async def check():
+        closed = asyncio.Event()
+
+        async def trickle(reader, writer):
+            try:
+                request = await reader.readuntil(b"\r\n\r\n")
+                length = next(line.split(b":")[1] for line in request.lower().splitlines()
+                              if line.startswith(b"content-length:"))
+                await reader.readexactly(int(length))
+                writer.write(headers)
+                if slow_headers:
+                    for _ in range(9):
+                        await asyncio.sleep(0.06)
+                        writer.write(b"X-Test: trickle\r\n")
+                        await writer.drain()
+                    writer.write(b"\r\n" + body)
+                else:
+                    writer.write(b"\r\n")
+                    for offset in range(0, len(body), 12):
+                        await asyncio.sleep(0.06)
+                        writer.write(body[offset : offset + 12])
+                        await writer.drain()
+                await writer.drain()
+            except (ConnectionError, asyncio.IncompleteReadError):
+                pass
+            finally:
+                writer.close()
+                closed.set()
+
+        server = await asyncio.start_server(trickle, "127.0.0.1", 0)
+        async with server:
+            port = server.sockets[0].getsockname()[1]
+            provider = HttpReranker(f"http://127.0.0.1:{port}")
+            try:
+                with pytest.raises(RerankUnavailable, match="timeout"):
+                    if sync:
+                        await anyio.to_thread.run_sync(provider.score, "Question", ["Passage."])
+                    else:
+                        await provider.ascore("Question", ["Passage."])
+            finally:
+                await asyncio.wait_for(closed.wait(), 2)
+
+    asyncio.run(check())
 
 
 def test_http_client_timeout_and_empty_input(monkeypatch):
@@ -110,10 +224,10 @@ def test_http_client_timeout_and_empty_input(monkeypatch):
     with pytest.raises(RerankUnavailable, match="not_configured"):
         HttpReranker("").score("Question", ["A passage."])
 
-    def timeout(*args, **kwargs):
+    def timeout(_request):
         raise httpx.ReadTimeout("private text must not escape")
 
-    monkeypatch.setattr(httpx, "post", timeout)
+    mock_transport(monkeypatch, timeout)
     with pytest.raises(RerankUnavailable, match="timeout"):
         HttpReranker("http://reranker:8002").score("Question", ["A passage."])
 

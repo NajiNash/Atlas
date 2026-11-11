@@ -1,12 +1,14 @@
 """Bounded private reranking client. Failures have explicit, content-free reasons."""
 
-from math import isfinite
+import json
 from typing import Protocol
 
 import anyio
 import httpx
 
-from atlas_api.rerank_profile import MAX_CANDIDATES, MODEL, REVISION, TIMEOUT_SECONDS
+from atlas_api.rerank_profile import MAX_CANDIDATES, MODEL, REVISION, TIMEOUT_SECONDS, valid_scores
+
+MAX_RESPONSE_BYTES = 4096
 
 
 class RerankUnavailable(Exception):
@@ -23,20 +25,28 @@ class Reranker(Protocol):
     def score(self, query: str, texts: list[str]) -> list[float]: ...
 
 
+def validated_scores(scores: object, count: int) -> list[float]:
+    if not valid_scores(scores, count):
+        raise RerankUnavailable("invalid_response")
+    return [float(score) for score in scores]
+
+
 class HttpReranker:
     def __init__(self, url: str) -> None:
         self.url = url.rstrip("/")
 
-    def validate(self, data: dict, count: int) -> list[float]:
-        scores = data["scores"]
+    def validate(self, body: bytearray, count: int) -> list[float]:
+        try:
+            data = json.loads(body)
+        except (ValueError, RecursionError) as exc:
+            raise RerankUnavailable("invalid_response") from exc
         if (
-            data["model"] != MODEL
-            or data["revision"] != REVISION
-            or len(scores) != count
-            or any(type(score) not in (float, int) or not isfinite(score) for score in scores)
+            not isinstance(data, dict)
+            or data.get("model") != MODEL
+            or data.get("revision") != REVISION
         ):
             raise RerankUnavailable("invalid_response")
-        return scores
+        return validated_scores(data.get("scores"), count)
 
     async def ascore(self, query: str, texts: list[str]) -> list[float]:
         if not texts:
@@ -46,44 +56,29 @@ class HttpReranker:
         if not self.url:
             raise RerankUnavailable("not_configured")
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=0.5), trust_env=False
-            ) as client:
-                response = await client.post(
+            with anyio.fail_after(TIMEOUT_SECONDS):
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=0.5), trust_env=False
+                ) as client, client.stream(
+                    "POST",
                     self.url + "/rank",
-                    json={
-                        "revision": REVISION,
-                        "query": query,
-                        "texts": texts,
-                    },
-                )
-                response.raise_for_status()
-                return self.validate(response.json(), len(texts))
-        except httpx.TimeoutException as exc:
+                    headers={"Accept-Encoding": "identity"},
+                    json={"revision": REVISION, "query": query, "texts": texts},
+                ) as response:
+                    response.raise_for_status()
+                    body = bytearray()
+                    async for chunk in response.aiter_raw(chunk_size=MAX_RESPONSE_BYTES):
+                        if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                            raise RerankUnavailable("invalid_response")
+                        body.extend(chunk)
+                    return self.validate(body, len(texts))
+        except (TimeoutError, httpx.TimeoutException) as exc:
             raise RerankUnavailable("timeout") from exc
-        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        except httpx.HTTPError as exc:
             raise RerankUnavailable("unavailable") from exc
 
     def score(self, query: str, texts: list[str]) -> list[float]:
-        if not texts:
-            return []
-        if len(texts) > MAX_CANDIDATES:
-            raise ValueError("Too many reranking candidates")
-        if not self.url:
-            raise RerankUnavailable("not_configured")
-        try:
-            response = httpx.post(
-                self.url + "/rank",
-                json={"revision": REVISION, "query": query, "texts": texts},
-                timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=0.5),
-                trust_env=False,
-            )
-            response.raise_for_status()
-            return self.validate(response.json(), len(texts))
-        except httpx.TimeoutException as exc:
-            raise RerankUnavailable("timeout") from exc
-        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-            raise RerankUnavailable("unavailable") from exc
+        return anyio.run(self.ascore, query, texts)
 
 
 class ThreadReranker:

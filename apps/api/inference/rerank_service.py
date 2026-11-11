@@ -19,6 +19,7 @@ from atlas_api.rerank_profile import (
     MODEL,
     REVISION,
     TIMEOUT_SECONDS,
+    valid_scores,
 )
 
 FILES = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "vocab.txt"]
@@ -111,21 +112,30 @@ async def rank(body: RankInput, request: Request) -> dict:
     async with slot:
         started = monotonic()
         scores = []
-        try:
-            for offset in range(0, len(body.texts), BATCH_SIZE):
-                if await request.is_disconnected():
-                    raise HTTPException(499, "Request cancelled")
-                if monotonic() - started >= TIMEOUT_SECONDS - 0.5:
-                    raise HTTPException(503, "Reranking deadline exceeded")
-                # Cancellation waits for this bounded CPU batch before releasing the slot.
-                scores.extend(
-                    await anyio.to_thread.run_sync(
-                        request.app.state.model.score,
-                        body.query,
-                        body.texts[offset : offset + BATCH_SIZE],
-                    )
-                )
-        except (RuntimeError, ValueError, OverflowError):
-            # Model-library exceptions can contain private input; never forward them.
-            raise HTTPException(503, "Reranking is unavailable") from None
+        for offset in range(0, len(body.texts), BATCH_SIZE):
+            if await request.is_disconnected():
+                raise HTTPException(499, "Request cancelled")
+            if monotonic() - started >= TIMEOUT_SECONDS - 0.5:
+                raise HTTPException(503, "Reranking deadline exceeded")
+            batch_texts = body.texts[offset : offset + BATCH_SIZE]
+            # Keep the slot until this CPU batch stops, including ASGI task cancellation.
+            batch = asyncio.create_task(anyio.to_thread.run_sync(
+                request.app.state.model.score, body.query, batch_texts,
+            ))
+            try:
+                batch_scores = await asyncio.shield(batch)
+            except asyncio.CancelledError:
+                with anyio.CancelScope(shield=True):
+                    await batch
+                raise
+            except (RuntimeError, ValueError, OverflowError):
+                # Model-library exceptions can contain private input.
+                raise HTTPException(503, "Reranking is unavailable") from None
+            if await request.is_disconnected():
+                raise HTTPException(499, "Request cancelled")
+            if monotonic() - started >= TIMEOUT_SECONDS:
+                raise HTTPException(503, "Reranking deadline exceeded")
+            if not valid_scores(batch_scores, len(batch_texts)):
+                raise HTTPException(503, "Reranking produced invalid scores")
+            scores.extend(batch_scores)
         return {"model": MODEL, "revision": REVISION, "scores": scores}

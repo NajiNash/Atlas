@@ -567,3 +567,14 @@ matches the sentence's structured IDs. Only structured IDs generate links, and
 the sentence and literal quotation checks still run. The captured output
 failed before the change and passed afterward. A real replay cited both PDFs,
 reported both opening times and reloaded the saved answer as complete.
+
+### Follow-up re-audit fixes
+
+Fresh regressions on `626f0f0` reproduced the source loss between reranking and
+prompt assembly, the misrouted whole-document possessive, and the admission
+slot released by repeated cancellation. After correction, the focused suite
+passed **45 tests**. The authenticated long-chunk cases check both the default
+context and the 4,096-token minimum, including JSON escapes. An eight-source
+probe checks that the serialized prompt fits the budget and all eight excerpts
+remain selectable. The cancellation test checks busy responses until the
+running CPU batch completes, including after two or three cancellations.

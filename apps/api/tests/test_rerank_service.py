@@ -106,7 +106,8 @@ def test_disconnect_after_final_batch_cannot_return_a_success(client, monkeypatc
     assert client.post("/rank", json=payload()).status_code == 499
 
 
-def test_cancelled_asgi_task_keeps_slot_until_its_cpu_batch_finishes():
+@pytest.mark.parametrize("cancels", [1, 2, 3])
+def test_cancelled_asgi_task_keeps_slot_until_its_cpu_batch_finishes(cancels):
     entered, release = Event(), Event()
     calls = []
 
@@ -129,9 +130,13 @@ def test_cancelled_asgi_task_keeps_slot_until_its_cpu_batch_finishes():
         task = asyncio.create_task(rerank_service.rank(body, request))
         try:
             assert await anyio.to_thread.run_sync(entered.wait, 2)
-            task.cancel()
-            await asyncio.sleep(0)
-            assert state.slot.locked()
+            for _ in range(cancels):
+                task.cancel()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+                assert state.slot.locked()
+                with pytest.raises(rerank_service.HTTPException, match="busy"):
+                    await rerank_service.rank(body, request)
         finally:
             release.set()
         with pytest.raises(asyncio.CancelledError):

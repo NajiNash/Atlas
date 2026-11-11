@@ -126,7 +126,15 @@ async def rank(body: RankInput, request: Request) -> dict:
                 batch_scores = await asyncio.shield(batch)
             except asyncio.CancelledError:
                 with anyio.CancelScope(shield=True):
-                    await batch
+                    # Waiting on the task set leaves the batch alive on every
+                    # subsequent Task.cancel(), including during server shutdown.
+                    while not batch.done():
+                        try:
+                            await asyncio.wait({batch})
+                        except asyncio.CancelledError:
+                            continue
+                    if not batch.cancelled():
+                        batch.exception()  # Retrieve any error from the abandoned response.
                 raise
             except (RuntimeError, ValueError, OverflowError):
                 # Model-library exceptions can contain private input.

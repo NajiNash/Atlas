@@ -4,7 +4,9 @@ import { pdfFixture } from "./pdf-fixture";
 const origin = process.env.ATLAS_E2E_BASE_URL ?? "http://localhost:3000";
 const headers = { Origin: origin, "X-Atlas-CSRF": "1" };
 
-test("real Qwen researches conflicting selected sources and restores the cited report", async ({ page }) => {
+test("real Qwen researches conflicting selected sources and restores the cited report", async ({
+  page, isMobile,
+}) => {
   test.skip(!process.env.ATLAS_REAL_RESEARCH_E2E, "Requires isolated local Qwen and indexed PDFs");
   test.setTimeout(600000);
   const workspaceName = "Disposable M07 research acceptance";
@@ -42,6 +44,9 @@ test("real Qwen researches conflicting selected sources and restores the cited r
     await library.getByRole("button", { name: "Refresh sources" }).click();
 
     const runs = page.getByRole("region", { name: "Research Runs" });
+    if (isMobile) await page.getByRole("button", { name: "Open workspace navigation" }).click();
+    await page.getByRole("link", { name: "Research Runs" }).click();
+    await expect(page).toHaveURL(/#research-runs$/);
     await expect(runs.getByText("No research runs yet.")).toBeVisible();
     await runs.getByText("Choose sources", { exact: true }).click();
     await runs.getByRole("checkbox", { name: "Operations guide.pdf" }).check();

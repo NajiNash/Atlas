@@ -161,7 +161,8 @@ export function ResearchRuns({ workspaceId, sources, onExpired, onCitation }: {
     });
   }
 
-  return <section className="research-runs research-assistant" aria-labelledby="runs-title">
+  return <section id="research-runs" className="research-runs research-assistant"
+    aria-labelledby="runs-title">
     <header className="research-heading">
       <div><h3 id="runs-title">Research Runs</h3>
         <p className="muted">Plan and compare evidence across indexed workspace sources.</p></div>

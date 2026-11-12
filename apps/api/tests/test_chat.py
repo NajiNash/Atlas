@@ -516,7 +516,12 @@ def test_embedding_query_limit_is_distinct_from_inference_outage(chat):
     assert not provider.messages
 
 
-def test_three_insight_request_retains_three_distant_substantive_passages(chat):
+@pytest.mark.parametrize("question", [
+    "Give three useful or surprising insights, explaining meaning and practical importance.",
+    "Identify three important insights from RFC 9110. Explain each insight, "
+    "why it matters, and cite its source.",
+])
+def test_three_insight_request_retains_three_distant_substantive_passages(chat, question):
     client, engine, provider, workspace, _, _ = chat
     source = ready_source(engine, workspace, [
         " ".join(f"Topic{index}term{word}" for word in range(12)) + ".\n\n" +
@@ -530,9 +535,7 @@ def test_three_insight_request_retains_three_distant_substantive_passages(chat):
             chat, source_ids=[str(source)], question=f"Earlier research question {index}?"
         ))[-1]["type"] == "done"
     provider.messages.clear()
-    stream = events(send(chat, source_ids=[str(source)], question=(
-        "Give three useful or surprising insights, explaining meaning and practical importance."
-    )))
+    stream = events(send(chat, source_ids=[str(source)], question=question))
     assert stream[-1]["type"] == "done" and stream[-1]["outcome"] == "overview"
     assert len(provider.messages) == 3
     evidence = [item for messages in provider.messages

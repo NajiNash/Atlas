@@ -39,12 +39,21 @@ keep their full text when they fit, and long excerpts share the remaining
 space. If the minimum evidence cannot fit, Atlas can remove old conversation
 wording and then return a context-limit error. The model can still exclude
 irrelevant excerpts from the answer.
+When a conditional question names a hyphenated or underscored identifier,
+context assembly prioritizes retrieved excerpts that discuss that exact name
+across distinct paragraphs. When the relevance selector chooses an excerpt
+that names the mechanism, Atlas also keeps excerpts that discuss the same
+identifier across multiple paragraphs in that source. This keeps complementary
+trigger, comparison and outcome evidence available for generation. The model
+still assigns citations to each sentence, and an empty selection still abstains.
 
 Overview routing recognizes document references such as RFC identifiers,
 pronouns, and titles of indexed sources in the current workspace or selection.
 An explicit section or topic scope routes the request through focused retrieval,
 including when the request uses “overview” or “main ideas.” Presentation
 instructions such as bullet points or plain English keep the document scope.
+After a recognized document target, separate sentences asking for explanations,
+practical significance or citations also keep that scope.
 
 ## Lexical index
 

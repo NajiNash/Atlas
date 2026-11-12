@@ -3,17 +3,23 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from atlas_api.chat_models import ChatTurn
 from atlas_api.chat_service import lock_dependencies
-from atlas_api.chat_store import CLAIM_LOCK
+from atlas_api.chat_store import CLAIM_LOCK, research_is_active
 from atlas_api.hybrid_retrieval import live_passages
 from atlas_api.llm_provider import GenerationError
 from atlas_api.models import Membership, now
-from atlas_api.research_models import ACTIVE_STAGES, ACTIVE_STATUSES, ResearchEvidence, ResearchRun
+from atlas_api.research_models import (
+    ACTIVE_STAGES,
+    ACTIVE_STATUSES,
+    ResearchEvidence,
+    ResearchLease,
+    ResearchRun,
+)
 from atlas_api.retrieval import Passage
 from atlas_api.source_models import SourceChunk
 
@@ -36,11 +42,10 @@ def claim_next(engine: Engine, model_identity: dict) -> UUID | None:
         ).with_for_update(skip_locked=True))
         for run in expired:
             transition(run, "failed", "queue_expired" if run.status == "queued" else "interrupted")
+        db.execute(delete(ResearchLease).where(ResearchLease.expires_at <= timestamp))
         if db.scalar(select(ChatTurn.id).where(
             ChatTurn.status == "generating", ChatTurn.lease_until > timestamp,
-        ).limit(1)) or db.scalar(select(ResearchRun.id).where(
-            ResearchRun.slot_until > timestamp,
-        ).limit(1)):
+        ).limit(1)) or research_is_active(db):
             return None
         run = db.scalar(select(ResearchRun).where(
             ResearchRun.status == "queued", ResearchRun.deadline > timestamp,
@@ -49,7 +54,7 @@ def claim_next(engine: Engine, model_identity: dict) -> UUID | None:
         if run is None:
             return None
         # Cancellation fences publication immediately, but the slot lasts until I/O stops.
-        run.slot_until = run.deadline + timedelta(seconds=15)
+        db.add(ResearchLease(run_id=run.id, expires_at=run.deadline + timedelta(seconds=15)))
         run.model_identity = model_identity
         transition(run, "planning")
         return run.id
@@ -119,8 +124,6 @@ def finish(
 def release(engine: Engine, run_id: UUID, error: str | None) -> None:
     with Session(engine) as db, db.begin():
         run = db.get(ResearchRun, run_id, with_for_update=True)
-        if run is None:
-            return
-        if run.status in ACTIVE_STAGES:
+        if run is not None and run.status in ACTIVE_STAGES:
             transition(run, "failed", error or "interrupted")
-        run.slot_until = None
+        db.execute(delete(ResearchLease).where(ResearchLease.run_id == run_id))

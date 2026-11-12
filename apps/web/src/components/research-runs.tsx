@@ -62,11 +62,13 @@ export function ResearchRuns({ workspaceId, sources, onExpired, onCitation }: {
   const [question, setQuestion] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const request = useRef<{ key: string; id: string } | null>(null);
   const mutation = useRef<AbortController | null>(null);
   const detail = run?.id === selectedRun ? run : null;
+  const displayedError = error || loadError;
   const available = new Map([...catalog, ...sources].map((source) => [source.id, source]));
   const indexed = Array.from(available.values()).filter((source) =>
     source.status === "ready" && source.indexing?.status === "indexed");
@@ -74,6 +76,7 @@ export function ResearchRuns({ workspaceId, sources, onExpired, onCitation }: {
 
   function open(id: string) {
     setError("");
+    setLoadError("");
     const next = new URLSearchParams(params.toString());
     next.set("run", id);
     router.replace(`/workspace?${next}`, { scroll: false });
@@ -106,6 +109,7 @@ export function ResearchRuns({ workspaceId, sources, onExpired, onCitation }: {
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let retryDelay = 2000;
     async function load() {
       try {
         const [items, value] = await Promise.all([
@@ -113,13 +117,28 @@ export function ResearchRuns({ workspaceId, sources, onExpired, onCitation }: {
           selectedRun ? atlasApi<Run>(`${base}/${selectedRun}`, "GET", undefined, controller.signal) : null,
         ]);
         if (controller.signal.aborted) return;
+        retryDelay = 2000;
+        setLoadError("");
         setHistory(items);
         setRun(value);
         if (value && activeStages.includes(value.status)) timer = setTimeout(load, 2000);
       } catch (cause) {
         if (controller.signal.aborted) return;
-        if (cause instanceof ApiError && cause.status === 401) onExpired();
-        else setError(cause instanceof Error ? cause.message : "Atlas could not load research runs.");
+        if (cause instanceof ApiError && cause.status === 401) {
+          onExpired();
+          return;
+        }
+        const retryable = cause instanceof ApiError
+          ? cause.status === 408 || cause.status === 429 || cause.status >= 500
+          : cause instanceof TypeError || (cause instanceof DOMException && cause.name === "TimeoutError");
+        if (selectedRun && retryable) {
+          setLoadError("Could not refresh research status. Retrying…");
+          timer = setTimeout(load, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 8000);
+          return;
+        }
+        if (cause instanceof ApiError && (cause.status === 403 || cause.status === 404)) setRun(null);
+        setLoadError(cause instanceof Error ? cause.message : "Atlas could not load research runs.");
       }
     }
     void load();
@@ -166,7 +185,9 @@ export function ResearchRuns({ workspaceId, sources, onExpired, onCitation }: {
     <header className="research-heading">
       <div><h3 id="runs-title">Research Runs</h3>
         <p className="muted">Plan and compare evidence across indexed workspace sources.</p></div>
-      <button type="button" className="text-link" onClick={() => { setError(""); setRefresh((n) => n + 1); }}>
+      <button type="button" className="text-link" onClick={() => {
+        setError(""); setLoadError(""); setRefresh((n) => n + 1);
+      }}>
         Refresh runs
       </button>
     </header>
@@ -195,7 +216,7 @@ export function ResearchRuns({ workspaceId, sources, onExpired, onCitation }: {
       <button type="submit" className="button button-primary"
         disabled={busy || !question.trim() || !indexed.length || !selectedAvailable}>Start research run</button>
     </form>
-    {error && <p role="alert">{error}</p>}
+    {displayedError && <p role="alert">{displayedError}</p>}
     <div className="research-layout">
       <aside className="inquiry-navigation" aria-label="Research run history">
         {history === null && <p role="status">Loading research runs…</p>}
@@ -207,7 +228,7 @@ export function ResearchRuns({ workspaceId, sources, onExpired, onCitation }: {
           </button>
         </li>)}</ul>
       </aside>
-      {selectedRun && !detail && !error && <p role="status">Loading research run…</p>}
+      {selectedRun && !detail && !displayedError && <p role="status">Loading research run…</p>}
       {detail && <article className="research-turn" aria-label="Research run detail">
         <h4>{detail.question}</h4>
         <p role="status">{labels[detail.status]}</p>

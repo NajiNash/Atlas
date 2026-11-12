@@ -42,8 +42,15 @@ class ResearchRun(Base):
     model_identity: Mapped[dict] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    slot_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ResearchLease(Base):
+    __tablename__ = "research_leases"
+
+    # The worker owns this lease even if the run is deleted with its workspace.
+    run_id: Mapped[UUID] = mapped_column(primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ResearchEvidence(Base):

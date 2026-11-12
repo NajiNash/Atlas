@@ -11,7 +11,7 @@ from atlas_api.chat_contracts import ChatInput, CitationView, TurnView
 from atlas_api.chat_models import ChatCitation, ChatTurn, Conversation
 from atlas_api.models import Membership, now
 from atlas_api.rag_context import PROMPT_VERSION, passage
-from atlas_api.research_models import ResearchRun
+from atlas_api.research_models import ResearchLease
 from atlas_api.routes import accessible
 from atlas_api.security import authenticate, throttle
 from atlas_api.source_models import Source, SourceChunk
@@ -20,8 +20,8 @@ CLAIM_LOCK = 0x41544C41534348
 
 
 def research_is_active(db: Session) -> bool:
-    return db.scalar(select(ResearchRun.id).where(
-        ResearchRun.slot_until > now(),
+    return db.scalar(select(ResearchLease.run_id).where(
+        ResearchLease.expires_at > now(),
     ).limit(1)) is not None
 
 

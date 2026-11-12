@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 from test_auth_workspaces import HEADERS, register
+from test_chat_integrity import migrate, migration_config
 from test_semantic_search import ready_source, search_stack  # noqa: F401
 from test_source_ingestion import context  # noqa: F401
 
@@ -17,7 +18,7 @@ from atlas_api import indexing
 from atlas_api.config import Settings
 from atlas_api.llm_provider import GenerationError
 from atlas_api.models import Membership, User, now
-from atlas_api.research_models import ResearchRun
+from atlas_api.research_models import ResearchLease, ResearchRun
 from atlas_api.research_store import claim_next
 from atlas_api.research_workflow import process_run, validate_plan, validate_report
 from atlas_api.retrieval import Passage
@@ -206,10 +207,63 @@ def test_interruption_expires_and_busy_chat_is_fenced(research):
     assert response.status_code == 429
     with Session(engine) as db, db.begin():
         row = db.get(ResearchRun, run)
-        row.deadline = row.slot_until = now() - timedelta(seconds=1)
+        row.deadline = now() - timedelta(seconds=1)
+        db.get(ResearchLease, run).expires_at = row.deadline
     assert claim_next(engine, provider.identity()) is None
     assert client.get(f"{base}/{run}").json()["outcome"] == "interrupted"
     next_run = start(client, base, selected)
+    assert claim_next(engine, provider.identity()) == next_run
+
+
+def test_research_lease_survives_migration_round_trip(research):
+    client, engine, base, selected, _ = research
+    run = start(client, base, selected)
+    assert claim_next(engine, Provider().identity()) == run
+    with Session(engine) as db:
+        expires_at = db.get(ResearchLease, run).expires_at
+    config = migration_config(engine)
+    migrate(engine, config, "0011_research_runs")
+    migrate(engine, config, "head")
+    with Session(engine) as db:
+        assert db.get(ResearchLease, run).expires_at == expires_at
+        assert db.get(ResearchRun, run).status == "planning"
+
+
+def test_workspace_deletion_keeps_admission_closed_until_worker_exits(research):
+    client, engine, base, selected, _ = research
+    provider = Provider()
+    run = start(client, base, selected)
+    assert claim_next(engine, provider.identity()) == run
+
+    other = UUID(client.post("/workspaces", headers=HEADERS, json={
+        "name": "Other research workspace",
+    }).json()["id"])
+    source = ready_source(engine, other, ["The coastal gate closes at 20:00."])
+    indexing.reconcile(engine, client.app.state.source_queue)
+    indexing.process(engine, client.app.state.embedding_provider, source, 1)
+    next_run = start(client, f"/workspaces/{other}/research-runs", [str(source)])
+    conversation = client.post(f"/workspaces/{other}/conversations", headers=HEADERS,
+                               json={}).json()["id"]
+
+    observed = {}
+
+    def delete_while_synthesizing():
+        workspace = base.removesuffix("/research-runs")
+        name = client.get(workspace).json()["name"]
+        deleted = client.request("DELETE", workspace, headers=HEADERS,
+                                 json={"confirmation": name})
+        observed["delete"] = deleted.status_code
+        observed["run"] = client.get(f"{base}/{run}").status_code
+        response = client.post(f"/workspaces/{other}/chat/stream", headers=HEADERS, json={
+            "conversation_id": conversation, "request_id": str(uuid4()),
+            "question": "Explain the gate hours.",
+        })
+        observed["chat"] = response.status_code
+        observed["research"] = claim_next(engine, provider.identity())
+
+    provider.before_report = delete_while_synthesizing
+    work(client, engine, run, provider)
+    assert observed == {"delete": 204, "run": 404, "chat": 429, "research": None}
     assert claim_next(engine, provider.identity()) == next_run
 
 

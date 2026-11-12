@@ -293,6 +293,7 @@ def test_existing_first_0008_receives_writer_fence_without_answer_changes(chat):
     after.pop("alembic_version")
     assert after.pop("research_runs") == []
     assert after.pop("research_evidence") == []
+    assert after.pop("research_leases") == []
     for row in before["chat_turns"]:
         if row["status"] == "complete":
             row["retrieval_metadata"]["lineage_version"] = 1
@@ -318,5 +319,6 @@ def test_legacy_root_upgrade_preserves_evidence_and_answers(chat):  # noqa: F811
     after.pop("alembic_version")
     assert after.pop("research_runs") == []
     assert after.pop("research_evidence") == []
+    assert after.pop("research_leases") == []
     before["chat_turns"][0]["retrieval_metadata"]["lineage_version"] = 1
     assert after == before

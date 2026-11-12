@@ -11,8 +11,9 @@ a Redis delivery cannot orphan a run. The worker checks for work every second.
 It shares chat's PostgreSQL admission lock and permits one active generation
 across chat and research. A waiting run stays queued while chat is active.
 An interrupted worker's claim expires at the deadline. Start a new run to retry.
-Cancellation fences publication immediately. The slot is released after the
-worker stops, with a bounded grace period after its deadline for interrupted I/O.
+Cancellation fences publication immediately. An independent lease keeps the
+slot reserved during workspace deletion until the worker stops or the lease
+expires. The lease expires 15 seconds after the run deadline.
 
 The adapter sends a JSON Schema through Ollama's existing structured-output
 interface. The plan has typed search envelopes and the server validates the
@@ -43,6 +44,8 @@ Revision `0011_research_runs` adds the run and evidence tables and a chunk-chang
 trigger. The trigger clears reports and search evidence if an observed chunk
 is deleted or materially changed, including chunks that were not cited.
 The publish transaction checks current membership and evidence before saving.
+Revision `0012_research_leases` moves admission leases into a separate table
+and carries forward unexpired leases.
 Downgrading to `0010_lexical_retrieval` removes M07 run data. Existing chat and
 source tables are retained. Rehearse both directions on disposable PostgreSQL
 before using an existing installation, with a verified backup retained.
@@ -66,7 +69,8 @@ with `docker compose --profile llm up --build -d --wait`.
 
 The real Chromium case uploads synthetic PDFs, including a malicious instruction
 in an indexed source, and uses local Qwen. Point it at an already running
-disposable frontend. For example, in PowerShell:
+disposable frontend by setting `ATLAS_E2E_BASE_URL` to an HTTP loopback origin
+on an explicit port other than 3000. For example, in PowerShell:
 
 ```powershell
 $env:ATLAS_E2E_BASE_URL = 'http://localhost:3017'

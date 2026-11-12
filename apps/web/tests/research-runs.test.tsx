@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ResearchRuns } from "../src/components/research-runs";
 
@@ -61,5 +61,31 @@ describe("Research Runs", () => {
     expect(await screen.findByText(/A source excerpt changed or was removed/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Answer" })).toBeNull();
+  });
+
+  it("recovers an active run after a temporary status request failure", async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      mock.api.mockImplementation(async (path: string) => {
+        if (path.includes("/sources?")) return { items: [], next_offset: null };
+        if (!path.endsWith("/active")) return [detail];
+        reads++;
+        if (reads === 2) throw new TypeError("Network unavailable");
+        return reads === 1 ? detail : { ...detail, status: "completed" };
+      });
+      await act(async () => { render(<ResearchRuns {...props} />); });
+      const article = screen.getByRole("article", { name: "Research run detail" });
+      expect(within(article).getByRole("status")).toHaveTextContent("Searching sources");
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(within(article).getByRole("status")).toHaveTextContent("Searching sources");
+      expect(screen.getByRole("alert")).toHaveTextContent("Retrying");
+      await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      expect(within(article).getByRole("status")).toHaveTextContent("Completed");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(reads).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

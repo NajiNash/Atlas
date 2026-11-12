@@ -1,8 +1,8 @@
+import { browserOrigin } from "./test-origin";
 import { expect, test } from "@playwright/test";
 import { pdfFixture } from "./pdf-fixture";
 
-const origin = process.env.ATLAS_E2E_BASE_URL ?? "http://localhost:3000";
-const headers = { Origin: origin, "X-Atlas-CSRF": "1" };
+const headers = { Origin: browserOrigin, "X-Atlas-CSRF": "1" };
 
 test("real Qwen researches conflicting selected sources and restores the cited report", async ({
   page, isMobile,

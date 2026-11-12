@@ -1,3 +1,4 @@
+import { browserOrigin } from "./test-origin";
 import { expect, test } from "@playwright/test";
 import { pdfFixture } from "./pdf-fixture";
 
@@ -21,7 +22,7 @@ test("indexes a real PDF and finds a paraphrased passage with its page", async (
   const upload = await page.request.post(
     `/api/atlas/workspaces/${workspace}/sources/upload`,
     {
-      headers: { Origin: "http://localhost:3000", "X-Atlas-CSRF": "1" },
+      headers: { Origin: browserOrigin, "X-Atlas-CSRF": "1" },
       multipart: {
         file: {
           name: "Survey notebook.pdf",

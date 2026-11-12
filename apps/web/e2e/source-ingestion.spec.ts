@@ -1,3 +1,4 @@
+import { browserOrigin } from "./test-origin";
 import { expect, test } from "@playwright/test";
 import { pdfFixture } from "./pdf-fixture";
 
@@ -36,7 +37,7 @@ test("authenticates, processes PDFs and webpages, and isolates and deletes sourc
   };
 
   const csrf = await page.request.post(base + "/upload", {
-    headers: { Origin: "http://localhost:3000" },
+    headers: { Origin: browserOrigin },
     multipart: { file },
   });
   expect(csrf.status()).toBe(403);
@@ -106,11 +107,11 @@ test("authenticates, processes PDFs and webpages, and isolates and deletes sourc
   await expect(pdfCard.getByText("Ready", { exact: true })).toBeVisible();
 
   const outsider = await browser.newContext({
-    baseURL: "http://localhost:3000",
+    baseURL: browserOrigin,
   });
   try {
     const registered = await outsider.request.post("/api/atlas/auth/register", {
-      headers: { Origin: "http://localhost:3000", "X-Atlas-CSRF": "1" },
+      headers: { Origin: browserOrigin, "X-Atlas-CSRF": "1" },
       data: { email: `other-${crypto.randomUUID()}@example.com`, password },
     });
     expect(registered.status()).toBe(201);

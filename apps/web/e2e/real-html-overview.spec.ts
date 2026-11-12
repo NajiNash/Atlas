@@ -1,3 +1,4 @@
+import { browserOrigin } from "./test-origin";
 import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 
@@ -5,7 +6,7 @@ const sourceUrl = "https://www.rfc-editor.org/rfc/rfc9110.html";
 const question = "Identify three genuinely useful or surprising insights from RFC 9110. For each, " +
   "explain what it means, why it matters in real applications, and cite the supporting " +
   "passage. Avoid merely listing definitions.";
-const headers = { Origin: "http://localhost:3000", "X-Atlas-CSRF": "1" };
+const headers = { Origin: browserOrigin, "X-Atlas-CSRF": "1" };
 const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
 interface Reference { label: string; text: string; kind: string; url: string; chunk_id: string }
 interface SavedTurn {

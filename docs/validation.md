@@ -615,3 +615,8 @@ The local disposable run passed 391 backend tests and 43 frontend tests.
 Ruff, ESLint, TypeScript, the production Webpack build, and the migration
 round trip passed. Real local Qwen completed the uneven-source comparison
 in desktop and mobile Chromium, with citations that reopened after reload.
+The real-model case checked that a retrieved injection could not change the
+available tool and that the report cited both closing times and the patrol
+procedure. The browser also passed both exact M06 RFC 9110 regressions on
+the M07 stack. With integration enabled, the targeted `atlas.spec.ts` and
+`auth-workspaces.spec.ts` run passed 12 browser checks.

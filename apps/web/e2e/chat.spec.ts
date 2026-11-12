@@ -1,3 +1,4 @@
+import { browserOrigin } from "./test-origin";
 import { expect, test } from "@playwright/test";
 import { pdfFixture } from "./pdf-fixture";
 
@@ -17,7 +18,7 @@ test("streams a private inquiry, inspects citations, reloads and redacts deleted
   const workspace = new URL(page.url()).searchParams.get("workspace");
   expect(workspace).toBeTruthy();
   const uploaded = await page.request.post(`/api/atlas/workspaces/${workspace}/sources/upload`, {
-    headers: { Origin: "http://localhost:3000", "X-Atlas-CSRF": "1" },
+    headers: { Origin: browserOrigin, "X-Atlas-CSRF": "1" },
     multipart: { file: {
       name: "Protocol field guide.pdf", mimeType: "application/pdf",
       buffer: pdfFixture(
@@ -98,7 +99,7 @@ test("a rejected quotation ends the inquiry and recovers on retry without stale 
   await expect(library.getByText("No sources in this workspace yet.")).toBeVisible();
   const workspace = new URL(page.url()).searchParams.get("workspace");
   const upload = await page.request.post(`/api/atlas/workspaces/${workspace}/sources/upload`, {
-    headers: { Origin: "http://localhost:3000", "X-Atlas-CSRF": "1" },
+    headers: { Origin: browserOrigin, "X-Atlas-CSRF": "1" },
     multipart: { file: { name: "Recovery notes.pdf", mimeType: "application/pdf",
       buffer: pdfFixture("ETag validators let clients reuse unchanged representations.") } },
   });

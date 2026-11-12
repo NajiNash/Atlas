@@ -388,7 +388,9 @@ async def events(
                                     list({item.source_id for item in prepared.evidence}),
                                 )
                                 last_check = monotonic()
-                    selected = resolve_selection(selection.text, prepared.evidence)
+                    selected = resolve_selection(
+                        selection.text, prepared.evidence, question=body.question
+                    )
                     prepared.answer_evidence = selected
                     selection_usage = {
                         f"selection_{key}": value for key, value in selection.usage.items()

@@ -19,7 +19,7 @@ from test_source_ingestion import context  # noqa: F401 -- transitive fixture
 from atlas_api import indexing
 from atlas_api.hybrid_retrieval import candidates, fuse, lexical_passages, rerank, retrieve
 from atlas_api.models import Membership
-from atlas_api.rag_context import is_overview
+from atlas_api.rag_context import is_overview, resolve_selection, select_context
 from atlas_api.rerank_provider import RerankUnavailable
 from atlas_api.retrieval import Passage, SearchResults
 from atlas_api.source_models import Source, SourceChunk
@@ -170,6 +170,21 @@ def test_session_revoked_during_reranking_is_checked_before_response(search_stac
     "question,broad",
     [
         ("Identify three genuinely useful or surprising insights from RFC 9110.", True),
+        (
+            "Identify three important insights from RFC 9110. Explain each insight, "
+            "why it matters, and cite its source.",
+            True,
+        ),
+        ("Summarize the main ideas of this document. Explain their practical significance.", True),
+        ("Provide five important findings from the uploaded PDF, with citations.", True),
+        ("Give an overview of RFC 9110 in bullet points.", True),
+        ("Explain RFC 9110's ETag behavior.", False),
+        ("Identify three insights specifically about conditional requests.", False),
+        ("Give an overview of RFC 9110. Focus only on ETags.", False),
+        ("Give an overview of RFC 9110. Specifically, focus on ETags.", False),
+        ("Give an overview of RFC 9110. Specifically, explain why each point matters.", True),
+        ("Identify three insights from RFC 9110, explain each one, and cite the source.", True),
+        ("Summarize the main ideas of this document about conditional requests.", False),
         ("Summarize this document.", True),
         ("Summarize cache validation.", False),
         ("Explain three useful insights from RFC 9110 and why they matter.", True),
@@ -241,6 +256,59 @@ def test_overview_recognizes_an_indexed_title_without_accepting_topic_suffixes()
 ])
 def test_overview_formatting_preserves_explicit_topic_scope(question, broad):
     assert is_overview(question, ["Field Guide.pdf"]) is broad
+
+
+@pytest.mark.parametrize(("question", "identifier", "mechanism", "condition", "result"), [
+    (
+        "Under what conditions does a server return 304 Not Modified when processing "
+        "If-None-Match?",
+        "If-None-Match",
+        "The If-None-Match field makes the method conditional on the selected entity tag.",
+        "Recipients compare the entity tags in If-None-Match using weak comparison.",
+        "An If-None-Match tag matching the selected representation makes the condition false.\n\n"
+        "For a false If-None-Match condition, GET and HEAD yield 304; other methods yield 412.",
+    ),
+    (
+        "When does the scheduler pause a job while evaluating Burst-Limit?",
+        "Burst-Limit",
+        "The Burst-Limit policy applies to each tenant's rolling dispatch window.",
+        "The Burst-Limit threshold is compared with the number of jobs already dispatched.",
+        "Burst-Limit is exceeded if the dispatch count reaches the configured threshold.\n\n"
+        "The scheduler pauses the job until the window resets when Burst-Limit is exceeded.",
+    ),
+])
+def test_conditional_context_keeps_comparison_and_result_below_top_ranked_background(
+    question, identifier, mechanism, condition, result,
+):
+    source_id = uuid4()
+    backgrounds = [
+        "An operator can display recent response codes in the status panel.",
+        "A stalled process can record a message with diagnostic details.",
+        "The protocol reference describes each response in numeric order.",
+        "The console stores recent execution events for later analysis.",
+    ]
+    texts = [f"See {identifier} for the related policy. " + (background + " ") * 13
+             for background in backgrounds]
+    texts.extend([f"{mechanism}\n\n{condition}", result])
+    candidates = [
+        passage(index).model_copy(update={
+            "source_id": source_id, "text": text, "ranking_score": 1 / (index + 1),
+        })
+        for index, text in enumerate(texts)
+    ]
+    selected = select_context(candidates, question, max_bytes=4000)
+    by_id = {item.chunk_id: item for item in selected}
+    assert all(by_id.get(item.chunk_id) == item for item in candidates[-2:])
+    assert sum(len(item.text.encode()) + len(item.title.encode()) + 160
+               for item in selected) <= 4000
+
+    comparison, outcome = candidates[-2:]
+    unrelated = comparison.model_copy(update={"source_id": uuid4(), "chunk_id": uuid4()})
+    evidence = [comparison, outcome, candidates[0], unrelated]
+    assert resolve_selection('{"evidence_ids":["S2"]}', evidence, question=question) == [
+        comparison, outcome,
+    ]
+    assert resolve_selection('{"evidence_ids":[]}', evidence, question=question) == []
 
 
 def test_expression_index_is_usable_and_tracks_replaced_text_transactionally(search_stack):

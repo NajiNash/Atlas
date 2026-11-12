@@ -20,6 +20,7 @@ from atlas_api.embedding_provider import HttpEmbeddingProvider
 from atlas_api.ingestion_queue import queue
 from atlas_api.llm_provider import HTTPProvider
 from atlas_api.rerank_provider import HttpReranker, ThreadReranker
+from atlas_api.research_routes import router as research_router
 from atlas_api.routes import router
 from atlas_api.search_routes import router as search_router
 from atlas_api.source_routes import UPLOAD_PATH
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(source_router)
     app.include_router(search_router)
     app.include_router(chat_router)
+    app.include_router(research_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

@@ -145,11 +145,15 @@ def snapshot(engine):
 
 
 @pytest.mark.parametrize("delete_before_second", [False, True])
-def test_ambiguous_legacy_upgrade_preserves_all_data(chat, delete_before_second):  # noqa: F811
+def test_ambiguous_legacy_upgrade_preserves_all_data(
+    chat, delete_before_second, monkeypatch,  # noqa: F811
+):
     client, engine, provider, workspace, original, conversation = chat
     assert events(send(chat, source_ids=[str(original)]))[-1]["type"] == "done"
     config = migration_config(engine)
     migrate(engine, config, "0007_chat_context_redaction")
+    # The fixture writes through the legacy chat admission path at this revision.
+    monkeypatch.setattr("atlas_api.chat_store.research_is_active", lambda _: False)
     if delete_before_second:
         with Session(engine) as db, db.begin():
             db.delete(db.get(Source, original))
@@ -287,6 +291,8 @@ def test_existing_first_0008_receives_writer_fence_without_answer_changes(chat):
     after = snapshot(engine)
     before.pop("alembic_version")
     after.pop("alembic_version")
+    assert after.pop("research_runs") == []
+    assert after.pop("research_evidence") == []
     for row in before["chat_turns"]:
         if row["status"] == "complete":
             row["retrieval_metadata"]["lineage_version"] = 1
@@ -310,5 +316,7 @@ def test_legacy_root_upgrade_preserves_evidence_and_answers(chat):  # noqa: F811
     after = snapshot(engine)
     before.pop("alembic_version")
     after.pop("alembic_version")
+    assert after.pop("research_runs") == []
+    assert after.pop("research_evidence") == []
     before["chat_turns"][0]["retrieval_metadata"]["lineage_version"] = 1
     assert after == before

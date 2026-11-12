@@ -4,6 +4,7 @@ import { SourceLibrary } from "../src/components/source-library";
 
 const { router } = vi.hoisted(() => ({ router: { replace: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("../src/components/research-runs", () => ({ ResearchRuns: () => null }));
 vi.mock("../src/components/research-assistant", () => ({
   ResearchAssistant: ({ onCitation, onExpired }: {
     onCitation: (item: { source_id: string; ordinal: number }, trigger: HTMLButtonElement) => void;

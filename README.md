@@ -4,7 +4,7 @@
 
 Atlas is an AI knowledge and research platform, being built one milestone at a time. Milestone 01 established the visual identity and technical foundation. Milestone 02 adds email/password accounts, server-side sessions, and persistent personal workspaces while preserving the public site, motion, and accessible workspace shell.
 
-Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. Milestone 05 adds private research conversations, streamed answers grounded in selected excerpts, and inspectable source references. Optional local Ollama inference uses the pinned Qwen3.5 4B model in non-thinking mode. Research agents remain planned. The public workflow is a conceptual preview.
+Milestone 03 adds workspace source libraries with background ingestion of text-based PDFs and public HTML webpages, ordered excerpts, and PDF page references. Milestone 04 automatically indexes those excerpts with a local CPU model and ranks passages by meaning inside the selected workspace. Milestone 05 adds private research conversations, streamed answers grounded in selected excerpts, and inspectable source references. Optional local Ollama inference uses the pinned Qwen3.5 4B model in non-thinking mode. The public workflow is a conceptual preview.
 
 M05 includes reproducible real-model quality gates alongside deterministic tests.
 Broad insight requests use distinct sampled excerpts and explain each insight’s
@@ -19,6 +19,10 @@ share the pipeline; broad document overviews retain dispersed sampling. Search
 results open their exact source passages. Reranker failures fall back to authorized
 hybrid results. See [M06 architecture, measurements and safe upgrade](docs/m06-hybrid-retrieval.md)
 and the [versioned retrieval comparison](docs/evaluations/m06-retrieval.json).
+
+Milestone 07 adds private Research Runs in the workspace. Atlas plans
+subquestions, searches indexed sources through a bounded tool, and saves a
+cited report. See [M07 operation, migration, and acceptance](docs/m07-research-runs.md).
 
 ## Run on Windows 11
 

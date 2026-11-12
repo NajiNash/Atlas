@@ -594,3 +594,24 @@ verify the HTTP response, diagnostic categories, the loop exception hook,
 capacity during failed work, and the next successful request after zero, one
 or repeated cancellations. The repeated-cancellation slot wait remains in
 place.
+# M07 research verification
+
+Run `ruff check --no-cache .` and `pytest -q -p no:cacheprovider` from
+`apps/api` against disposable PostgreSQL and Redis. The research tests use
+deterministic model and embedding doubles for timing, revocation, source
+deletion, malformed tool calls, and report validation. They exercise the real
+PostgreSQL claims, source indexes, and redaction trigger.
+
+The migration rehearsal applies `alembic upgrade 0010_lexical_retrieval`,
+`alembic upgrade head`, and `alembic check`, downgrades to
+`0010_lexical_retrieval`, then repeats the upgrade and check on a fresh test
+database. Legacy chat migration tests compare the existing rows before and
+after upgrade and require the new M07 tables to start empty.
+
+Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`
+for the frontend. [M07 acceptance instructions](m07-research-runs.md#run-and-verify)
+cover the opt-in Chromium test with real local Qwen, BGE, and MiniLM.
+The local disposable run passed 391 backend tests and 43 frontend tests.
+Ruff, ESLint, TypeScript, the production Webpack build, and the migration
+round trip passed. Real local Qwen completed the uneven-source comparison
+in desktop and mobile Chromium, with citations that reopened after reload.

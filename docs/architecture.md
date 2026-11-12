@@ -27,6 +27,14 @@ Search authorizes the caller before inference and ranks only fully indexed
 passages from the authorized workspace using pgvector cosine distance.
 See [M04 semantic search](m04-semantic-search.md) for the state machine and evaluation.
 
+## M07 research runs
+
+A dedicated worker claims private runs from PostgreSQL under chat's inference
+admission lock. The worker validates a structured Qwen plan, calls authorized
+hybrid search, and publishes a validated report after rechecking evidence.
+The browser polls the saved run through the existing same-origin proxy.
+See [Research Runs](m07-research-runs.md) for persistence and lifecycle details.
+
 ## Operational limits
 Local-only stack with example credentials and loopback ports; public deployment requires a separate security and operations milestone. M03 retries interrupted ingestion. The readiness indicator refreshes on request. Secret management, persistent observability, and database failover are deployment concerns. M02 authentication has conservative shared rate limits; production edge protection remains separate. `SELECT 1` verifies connectivity, not migration currency or domain-level health. Healthcheck timing and failed migration startup behavior are explicit in Compose.
 

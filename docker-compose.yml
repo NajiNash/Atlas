@@ -58,6 +58,13 @@ services:
       ATLAS_MAX_SOURCE_ATTEMPTS: ${ATLAS_MAX_SOURCE_ATTEMPTS:-5}
       ATLAS_RECOVERY_INTERVAL_SECONDS: ${ATLAS_RECOVERY_INTERVAL_SECONDS:-5}
       ATLAS_ORPHAN_RETENTION_SECONDS: ${ATLAS_ORPHAN_RETENTION_SECONDS:-3600}
+      ATLAS_RESEARCH_SUBQUESTIONS: ${ATLAS_RESEARCH_SUBQUESTIONS:-3}
+      ATLAS_RESEARCH_SEARCH_CALLS: ${ATLAS_RESEARCH_SEARCH_CALLS:-4}
+      ATLAS_RESEARCH_RESULTS_PER_CALL: ${ATLAS_RESEARCH_RESULTS_PER_CALL:-5}
+      ATLAS_RESEARCH_CONTEXT_BYTES: ${ATLAS_RESEARCH_CONTEXT_BYTES:-3900}
+      ATLAS_RESEARCH_OUTPUT_TOKENS: ${ATLAS_RESEARCH_OUTPUT_TOKENS:-640}
+      ATLAS_RESEARCH_DEADLINE_SECONDS: ${ATLAS_RESEARCH_DEADLINE_SECONDS:-420}
+      ATLAS_RESEARCH_QUEUE_LIMIT: ${ATLAS_RESEARCH_QUEUE_LIMIT:-8}
     depends_on:
       db:
         condition: service_healthy
@@ -66,7 +73,7 @@ services:
     build:
       context: .
       dockerfile: infra/api.Dockerfile
-    environment:
+    environment: &generation-env
       <<: *api-env
       ATLAS_LLM_PROVIDER: ${ATLAS_LLM_PROVIDER:-ollama}
       ATLAS_LLM_URL: ${ATLAS_LLM_URL:-http://ollama:11434}
@@ -95,6 +102,17 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+  research-worker:
+    build:
+      context: .
+      dockerfile: infra/api.Dockerfile
+    environment: *generation-env
+    command: ["python", "-m", "atlas_api.research_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    mem_limit: 256m
   worker:
     build: &ingestion-build
       context: .

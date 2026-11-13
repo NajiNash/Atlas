@@ -110,6 +110,11 @@ Keep raw outputs in the ignored `.tmp` directory.
 
 ## Findings on the accepted M07 runtime
 
+The [matched smoke snapshot](evaluations/m08-rfc-smoke-v1.json) records the
+accepted checkpoint and candidate with the same versions and model settings.
+Both passed three of five checks. These single samples do not establish a
+latency change or quality improvement.
+
 - For `lost-update-paraphrase`, frozen HTML chunks 275, 278, and 291 explain
   preventing lost updates in general, with If-Match, and with If-Unmodified-Since.
   The first run missed the general passage. Applied MiniLM retrieved both

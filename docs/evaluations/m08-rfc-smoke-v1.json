@@ -1,0 +1,42 @@
+{
+  "mode": "real",
+  "dataset_sha256": "48b09e44891eac55a9ba6d3b2cd240e0dfe52819a699f08a7e81d4ca1b88489b",
+  "scorer_sha256": "049d9df17e02442561d4f5e7c742f5ef4005928fd6989f8a84d18cfec6fe1012",
+  "control_sha256": "d3e56483a177eb385cc41e602f3ab1954b2ce959072121eff90be6fdeda46125",
+  "model": "qwen3.5:4b-q4_K_M",
+  "model_revision": "sha256:d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04",
+  "embedding_revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+  "reranker_revision": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+  "environment": "Docker Desktop Linux on WSL2, Intel i5-13420H, 12 logical CPUs. Existing model service warmed before the smoke runs.",
+  "comparison": "Matching dataset, scorer, control, runtime settings, scope and repeats. Both runs used identical Atlas product code with the M08 evaluator; the baseline checkout included M08 evaluation files.",
+  "selection": ["broad-insights", "focused-304", "lost-update-paraphrase"],
+  "repeats_per_checkpoint": 1,
+  "baseline": {
+    "commit": "b96b20fb51d09e9ffadb3cefabb21c71683d75bc",
+    "dirty": true,
+    "passed": 3,
+    "total": 5,
+    "retrieval_seconds": {"semantic": 0.06, "hybrid": 0.05, "reranked": 1.20},
+    "chat_seconds": {"focused-304": 18.98, "broad-insights": 21.36},
+    "chat_first_output_seconds": {"focused-304": 8.42, "broad-insights": 7.02}
+  },
+  "candidate": {
+    "commit": "6583b3eae99dfc3bc8b4464452e52de6c97ec54a",
+    "dirty": false,
+    "passed": 3,
+    "total": 5,
+    "retrieval_seconds": {"semantic": 0.03, "hybrid": 0.03, "reranked": 0.98},
+    "chat_seconds": {"focused-304": 19.45, "broad-insights": 21.12},
+    "chat_first_output_seconds": {"focused-304": 8.73, "broad-insights": 7.08}
+  },
+  "shared_outcomes": {
+    "focused-304": {"passed": true, "evidence": ["rfc:282", "rfc:284"]},
+    "broad-insights": {"passed": true, "evidence": ["rfc:186", "rfc:279", "rfc:248"]},
+    "lost-update-paraphrase": {
+      "expected": ["rfc:275", "rfc:278", "rfc:291"],
+      "semantic": {"recall_at_5": 0, "mrr_at_5": 0, "passed": false},
+      "hybrid": {"recall_at_5": 0, "mrr_at_5": 0, "passed": false},
+      "reranked": {"recall_at_5": 0.6666666666666666, "mrr_at_5": 1, "passed": true}
+    }
+  }
+}

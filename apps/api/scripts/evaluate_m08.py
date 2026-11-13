@@ -14,9 +14,14 @@ from statistics import mean
 from time import perf_counter
 from uuid import UUID
 
+from redis import Redis
+from sqlalchemy import create_engine
+from sqlalchemy import text as sql_text
+
 from atlas_api.rag_context import is_overview
 from scripts.m08_live import EvaluationError, Live
 from scripts.m08_scoring import (
+    SCORER_VERSION,
     digest,
     ranking,
     score_generation,
@@ -63,7 +68,7 @@ def metadata(mode: str, commit: str | None = None, dirty: str | None = None) -> 
             Path(__file__).with_name("m08_scoring.py").read_bytes().replace(b"\r\n", b"\n")
         ).hexdigest(),
         "dataset_version": 1,
-        "scorer_version": 1,
+        "scorer_version": SCORER_VERSION,
         "dataset_sha256": digest(json.loads(DATASET.read_text(encoding="utf-8"))),
         "control_sha256": digest(json.loads(CONTROL.read_text(encoding="utf-8"))),
     }
@@ -206,6 +211,33 @@ def control_observation(case: dict, fixture: list, dataset: dict) -> tuple[dict,
     }, {entry["chunk_id"]: entry for entry in live.values()}
 
 
+def verify_behavior_target(database_url: str, redis_url: str) -> None:
+    postgres_id = os.environ.get("ATLAS_M08_POSTGRES_ID", "")
+    redis_id = os.environ.get("ATLAS_M08_REDIS_ID", "")
+    if not re.fullmatch(r"[0-9]{1,20}", postgres_id) or not re.fullmatch(r"[a-f0-9]{40}", redis_id):
+        raise EvaluationError("disposable_behavior_identity_required")
+    try:
+        engine = create_engine(database_url, connect_args={"connect_timeout": 3})
+        try:
+            with engine.connect() as connection:
+                actual = connection.scalar(
+                    sql_text("SELECT system_identifier::text FROM pg_catalog.pg_control_system()")
+                )
+        finally:
+            engine.dispose()
+    except Exception:
+        raise EvaluationError("disposable_behavior_postgres_unverified") from None
+    if actual != postgres_id:
+        raise EvaluationError("disposable_behavior_postgres_mismatch")
+    try:
+        with Redis.from_url(redis_url, socket_connect_timeout=3, socket_timeout=3) as client:
+            actual = client.info("server").get("run_id")
+    except Exception:
+        raise EvaluationError("disposable_behavior_redis_unverified") from None
+    if actual != redis_id:
+        raise EvaluationError("disposable_behavior_redis_mismatch")
+
+
 def deterministic(dataset: dict, selected: set[str], behavior: bool) -> list[dict]:
     rows = [
         retrieval_result(case, "control", case["control"], "fixture", None)
@@ -248,9 +280,12 @@ def deterministic(dataset: dict, selected: set[str], behavior: bool) -> list[dic
         redis_url = os.environ.get("ATLAS_TEST_REDIS_URL")
         if not database_url or not redis_url:
             raise EvaluationError("behavior_requires_disposable_postgresql_and_redis")
+        verify_behavior_target(database_url, redis_url)
         # Match ordinary CI even when the CLI is launched inside a real-model stack.
         env = {
             **os.environ,
+            "ATLAS_TEST_DATABASE_URL": database_url,
+            "ATLAS_TEST_REDIS_URL": redis_url,
             "ATLAS_DATABASE_URL": database_url,
             "ATLAS_REDIS_URL": redis_url,
             "ATLAS_EMBEDDING_URL": "",

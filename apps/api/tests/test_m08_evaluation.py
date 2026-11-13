@@ -2,11 +2,13 @@
 
 import json
 from copy import deepcopy
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import httpx
 import pytest
 
+from scripts import evaluate_m08
 from scripts.evaluate_m08 import (
     CONTROL,
     DATASET,
@@ -122,6 +124,23 @@ def test_focused_optional_rules_require_support_when_present(dataset):
     assert not score_generation(case, observed, live)["passed"]
 
 
+def test_304_allows_contrast_with_post_returning_412(dataset):
+    case, observed, live = observation(dataset, "focused-304")
+    observed["answer"] = observed["answer"].replace(
+        "for GET or HEAD [S2]", "for GET or HEAD, and 412 for other methods such as POST [S2]"
+    )
+    assert score_generation(case, observed, live)["passed"]
+
+
+def test_research_attribution_with_respectively(dataset):
+    case, observed, live = observation(dataset, "research-conflict")
+    text = "Source S1 and Source S2 give closing times of 18:00 and 20:00, respectively."
+    observed["claims"][0]["text"] = text
+    assert score_generation(case, observed, live)["passed"]
+    observed["claims"][0]["text"] = text.replace("18:00 and 20:00", "20:00 and 18:00")
+    assert "invalid_prose_attribution" in score_generation(case, observed, live)["reasons"]
+
+
 def test_selected_sources_rejects_wrong_attribution_even_with_a_valid_summary(dataset):
     case, observed, live = observation(dataset, "selected-sources")
     observed["answer"] = (
@@ -138,6 +157,106 @@ def test_no_model_error_can_pass_as_abstention(dataset):
     observed["trace"] = False
     result = score_generation(case, observed, live)
     assert not result["passed"] and not result["expected_abstention"]
+
+
+@pytest.mark.parametrize(
+    ("case_id", "field", "replacement", "reason"),
+    [
+        (
+            "focused-304",
+            "answer",
+            "A false condition returns 304 for GET or HEAD or POST [S2].",
+            "contradicted_condition",
+        ),
+        (
+            "research-conflict",
+            0,
+            "Source S1 says 20:00, while Source S2 says 18:00.",
+            "invalid_prose_attribution",
+        ),
+        ("research-conflict", 1, "Patrol does not check the latch.", "fact:latch"),
+        (
+            "abstention",
+            "answer",
+            "The indexed sources do not provide the motor serial number. It is NG-1337.",
+            "abstention",
+        ),
+    ],
+)
+def test_audit_false_positives(dataset, case_id, field, replacement, reason):
+    case, observed, live = observation(dataset, case_id)
+    if field == "answer":
+        observed[field] = (
+            observed[field].rsplit(". ", 1)[0] + ". " + replacement
+            if case_id == "focused-304"
+            else replacement
+        )
+    else:
+        observed["claims"][field]["text"] = replacement
+    result = score_generation(case, observed, live)
+    assert result["citations_valid"]
+    assert not result["passed"] and reason in result["reasons"]
+
+
+def test_controlled_behavior_refuses_urls_without_disposable_identity(dataset, monkeypatch):
+    monkeypatch.setenv("ATLAS_TEST_DATABASE_URL", "postgresql+psycopg://localhost/atlas")
+    monkeypatch.setenv("ATLAS_TEST_REDIS_URL", "redis://localhost/14")
+    monkeypatch.delenv("ATLAS_M08_POSTGRES_ID", raising=False)
+    monkeypatch.delenv("ATLAS_M08_REDIS_ID", raising=False)
+    monkeypatch.setattr(
+        evaluate_m08.subprocess,
+        "run",
+        lambda *a, **kw: pytest.fail("Launched a write-capable test before verifying the target"),
+    )
+    with pytest.raises(EvaluationError, match="disposable_behavior_identity_required"):
+        deterministic(dataset, set(), True)
+
+
+@pytest.mark.parametrize(
+    ("actual_pg", "actual_redis", "error"),
+    [
+        ("8", "a" * 40, "postgres_mismatch"),
+        ("7", "b" * 40, "redis_mismatch"),
+        ("7", "a" * 40, None),
+    ],
+)
+def test_behavior_checks_exact_endpoints_before_launching_tests(
+    dataset, monkeypatch, actual_pg, actual_redis, error
+):
+    database_url = "postgresql+psycopg://localhost:5433/atlas"
+    redis_url = "redis://localhost:6380/14"
+    monkeypatch.setenv("ATLAS_TEST_DATABASE_URL", database_url)
+    monkeypatch.setenv("ATLAS_TEST_REDIS_URL", redis_url)
+    monkeypatch.setenv("ATLAS_M08_POSTGRES_ID", "7")
+    monkeypatch.setenv("ATLAS_M08_REDIS_ID", "a" * 40)
+    engine = MagicMock()
+    connection = engine.connect.return_value.__enter__.return_value
+    connection.scalar.return_value = actual_pg
+    redis = MagicMock()
+    redis.__enter__.return_value.info.return_value = {"run_id": actual_redis}
+    create_engine = MagicMock(return_value=engine)
+    open_redis = MagicMock(return_value=redis)
+    run = MagicMock(return_value=evaluate_m08.subprocess.CompletedProcess([], 0, b"1 passed"))
+    monkeypatch.setattr(evaluate_m08, "create_engine", create_engine)
+    monkeypatch.setattr(evaluate_m08.Redis, "from_url", open_redis)
+    monkeypatch.setattr(evaluate_m08.subprocess, "run", run)
+    if error:
+        with pytest.raises(EvaluationError, match=error):
+            deterministic(dataset, set(), True)
+        run.assert_not_called()
+    else:
+        assert all(row["passed"] for row in deterministic(dataset, set(), True))
+        assert run.call_count == len(evaluate_m08.CONTROL_TESTS)
+        for call in run.call_args_list:
+            assert call.kwargs["env"]["ATLAS_TEST_DATABASE_URL"] == database_url
+            assert call.kwargs["env"]["ATLAS_TEST_REDIS_URL"] == redis_url
+    create_engine.assert_called_once_with(database_url, connect_args={"connect_timeout": 3})
+    assert "pg_control_system()" in str(connection.scalar.call_args.args[0])
+    engine.dispose.assert_called_once()
+    if actual_pg != "7":
+        open_redis.assert_not_called()
+    else:
+        open_redis.assert_called_once_with(redis_url, socket_connect_timeout=3, socket_timeout=3)
 
 
 def test_overview_rejects_repeated_supported_topic():

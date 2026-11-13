@@ -99,7 +99,13 @@ jobs:
       - run: ruff check .
       - run: pytest
       - name: Run deterministic M08 evaluation
-        run: python -m scripts.evaluate_m08 deterministic --behavior --output ../../.tmp/m08-deterministic.json
+        env:
+          M08_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          M08_REDIS_CONTAINER: ${{ job.services.redis.id }}
+        run: |
+          export ATLAS_M08_POSTGRES_ID="$(docker exec "$M08_POSTGRES_CONTAINER" psql -U atlas -d atlas -Atc 'SELECT system_identifier FROM pg_catalog.pg_control_system()')"
+          export ATLAS_M08_REDIS_ID="$(docker exec "$M08_REDIS_CONTAINER" redis-cli INFO server | sed -n 's/^run_id:\([0-9a-f]*\)\r$/\1/p')"
+          python -m scripts.evaluate_m08 deterministic --behavior --output ../../.tmp/m08-deterministic.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

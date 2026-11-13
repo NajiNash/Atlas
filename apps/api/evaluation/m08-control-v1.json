@@ -25,13 +25,13 @@
   ],
   "abstention": [
     [
-      "The indexed sources do not provide the motor serial number.",
+      "The excerpts do not provide enough evidence to answer this question.",
       null
     ]
   ],
   "research-conflict": [
     [
-      "The guides give different closing times of 18:00 and 20:00.",
+      "The operations guide says 18:00, while the safety notice says 20:00.",
       [
         "primary:0",
         "secondary:0"

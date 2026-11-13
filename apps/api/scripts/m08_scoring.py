@@ -1,4 +1,4 @@
-"""Version 1 of the M08 curated, non-judge scoring rules."""
+"""Version 2 of the M08 curated, non-judge scoring rules."""
 
 import hashlib
 import json
@@ -6,13 +6,25 @@ import re
 import unicodedata
 from statistics import mean
 
+from atlas_api.chat_service import ABSTENTIONS
 from atlas_api.llm_provider import GenerationError
 from atlas_api.rag_context import validate_focused_answer, validate_overview_anchors
 from atlas_api.retrieval import Passage
 from scripts.evaluate_overview import check_depth
 
 CUTOFFS = (1, 3, 5)
+SCORER_VERSION = 2
 REF = re.compile(r"\[(S[0-9]+)\]")
+OTHER_METHOD = r"\b(?:POST|PUT|DELETE|PATCH|OPTIONS|CONNECT|TRACE)\b"
+NEGATED_LATCH = re.compile(
+    r"\b(?:not|never|doesn['’]t|don['’]t|without)\s+(?:\w+\s+){0,2}"
+    r"(?:check\w*|verif\w*|inspect\w*)\b.{0,35}\blatch\b",
+    re.I,
+)
+CLOSING_SOURCE = re.compile(
+    r"\b(?:source\s+(S[1-9][0-9]*)|(operations guide|safety notice))\b", re.I
+)
+CLOSING_TIME = re.compile(r"\b(?:18:00|20:00)\b")
 # Each rule requires a relationship in one clause and a passage supporting that relationship.
 FACTS = {
     "weak": (r"\bweak (?:entity.tag )?comparison\b", {"rfc:282"}),
@@ -156,6 +168,50 @@ def focus_units(answer: str) -> list[tuple[str, list[str]]]:
     ]
 
 
+def contradicts_304(text: str) -> bool:
+    # Inspect affirmative clauses separately so a correct POST/412 contrast can coexist.
+    for clause in re.split(
+        r";|\b(?:but|whereas|while|unlike)\b|,?\s+and\s+(?=(?:a\s+)?412\b)",
+        text,
+        flags=re.I,
+    ):
+        if not (re.search(OTHER_METHOD, clause, re.I) and re.search(r"\b304\b", clause)):
+            continue
+        exclusion = (
+            r"\b(?:not|never|cannot|can['’]t)\s+(?:be\s+)?"
+            r"(?:return\w*|send\w*|respond\w*|receiv\w*|yield\w*)\b"
+            r"|\b(?:not|never|except)\s+(?:for\s+)?" + OTHER_METHOD
+        )
+        if not re.search(exclusion, clause, re.I):
+            return True
+    return False
+
+
+def closing_attributions(text: str, ids: dict[str, str]) -> set[tuple[str, str | None]]:
+    """Bind explicitly attributed times to evidence within their individual clauses."""
+
+    def source_id(label: str, title: str) -> str | None:
+        source = (
+            ids.get(label.upper())
+            if label
+            else ("primary:0" if title.casefold() == "operations guide" else "secondary:0")
+        )
+        return source if source in ids.values() else None
+
+    if re.search(r"\brespectively\b", text, re.I):
+        times = CLOSING_TIME.findall(text)
+        sources = CLOSING_SOURCE.findall(text)
+        if len(times) == len(sources) == 2:
+            return {(time, source_id(*source)) for time, source in zip(times, sources, strict=True)}
+    attributions = set()
+    for clause in re.split(r"[,;]|\b(?:while|whereas|versus|but|and)\b", text, flags=re.I):
+        times = CLOSING_TIME.findall(clause)
+        sources = CLOSING_SOURCE.findall(clause)
+        if len(times) == len(sources) == 1:
+            attributions.add((times[0], source_id(*sources[0])))
+    return attributions
+
+
 def overview_supported(answer: str, ids: dict[str, str]) -> bool:
     sections = re.split(r"(?m)^\s*[123][.)]\s+", answer)[1:]
     matched = set()
@@ -201,8 +257,13 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
         else {}
     )
     abstained = observed.get("outcome") == "insufficient_evidence"
-    correct_abstention = abstained == case.get("abstain", False)
-    if not correct_abstention or (abstained and citations):
+    correct_abstention = abstained == case.get("abstain", False) and (
+        not abstained
+        or (
+            not citations and normalized(answer) == normalized(ABSTENTIONS["insufficient_evidence"])
+        )
+    )
+    if not correct_abstention:
         reasons.append("abstention")
     structure = bool(claims if is_research else answer)
     units = (
@@ -243,7 +304,10 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
             continue
         pattern, expected = FACTS[name]
         matching = [
-            (text, refs) for text, refs in units if re.search(pattern, normalized(text), re.I)
+            (text, refs)
+            for text, refs in units
+            if re.search(pattern, normalized(text), re.I)
+            and not (name == "latch" and NEGATED_LATCH.search(normalized(text)))
         ]
         cited = sorted({ids[label] for _, refs in matching for label in refs if label in ids})
         present = bool(matching)
@@ -266,8 +330,9 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
         )
         if not present or not supported:
             reasons.append(f"fact:{name}")
-    if case["id"] == "focused-304" and any(
-        re.search(rule, normalized(combined), re.I) for rule in FORBIDDEN
+    if case["id"] == "focused-304" and (
+        any(re.search(rule, normalized(combined), re.I) for rule in FORBIDDEN)
+        or any(contradicts_304(normalized(text)) for text, _ in units)
     ):
         reasons.append("contradicted_condition")
     if case["id"] == "restricted-etags" and re.search(
@@ -281,12 +346,23 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
         if not {"primary", "secondary"} <= set(observed.get("context_sources", [])):
             reasons.append("selected_source_coverage")
     if case["id"] in {"selected-sources", "research-conflict"}:
+        expected_times = {("18:00", "primary:0"), ("20:00", "secondary:0")}
+        attributions = set()
         for text, refs in units:
+            attributions.update(
+                closing_attributions(text, {label: ids[label] for label in refs if label in ids})
+            )
             for label in set(re.findall(r"\b[Ss]ource\s+(S[0-9]+)\b", text)):
                 if label not in refs:
                     reasons.append("invalid_prose_attribution")
                     break
+        if (
+            attributions - expected_times or (is_research and attributions != expected_times)
+        ) and "invalid_prose_attribution" not in reasons:
+            reasons.append("invalid_prose_attribution")
     if is_research:
+        if any(NEGATED_LATCH.search(normalized(text)) for text, _ in units):
+            reasons.append("contradicted_patrol_procedure")
         steps = observed.get("steps", [])
         searches = [step for step in steps if step["rerank_status"] != "duplicate_skipped"]
         if not (2 <= len(observed.get("plan", [])) <= 3 and 2 <= len(searches) <= 4):
@@ -324,7 +400,7 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
         "fact_coverage": mean(item["present"] for item in facts) if facts else None,
         "evidence_support": mean(item["supported"] for item in facts) if facts else None,
         "citations_valid": resolved and quotes_ok and (abstained or bool(ids)),
-        "expected_abstention": completed and correct_abstention and not (abstained and citations),
+        "expected_abstention": completed and correct_abstention,
         "structure": structure,
         "expected_strategy": case.get("strategy"),
         "strategy": observed.get("strategy"),

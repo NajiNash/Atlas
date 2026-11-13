@@ -17,9 +17,20 @@ python -m scripts.evaluate_m08 deterministic --output ../../.tmp/m08-control.jso
 ```
 
 The standalone command uses controlled output and the product's overview classifier.
-Pass `--behavior` with `ATLAS_TEST_DATABASE_URL` and `ATLAS_TEST_REDIS_URL` explicitly
-set to disposable test services to also run the existing controlled Atlas integration
-tests. Ordinary CI runs this variant with runner-owned PostgreSQL and Redis.
+Pass `--behavior` to include the controlled Atlas integration tests. Set
+`ATLAS_TEST_DATABASE_URL` and `ATLAS_TEST_REDIS_URL` to freshly provisioned disposable
+services. Obtain both IDs directly from those containers before running the check:
+
+```powershell
+$env:ATLAS_M08_POSTGRES_ID = (docker exec $testPostgres psql -U atlas -d atlas -Atc 'SELECT system_identifier FROM pg_catalog.pg_control_system()').Trim()
+$env:ATLAS_M08_REDIS_ID = ((docker exec $testRedis redis-cli INFO server | Select-String '^run_id:').Line -replace '^run_id:', '').Trim()
+python -m scripts.evaluate_m08 deterministic --behavior --output ../../.tmp/m08-control.json
+```
+
+Use the names of the disposable containers you created for `$testPostgres` and
+`$testRedis`. The evaluator reads each service identity through the exact URL it
+will pass to pytest, and starts the tests only after both match. Ordinary CI obtains
+the expected IDs from its own service containers.
 
 ## Real models
 
@@ -114,6 +125,8 @@ The [matched smoke snapshot](evaluations/m08-rfc-smoke-v1.json) records the
 accepted checkpoint and candidate with the same versions and model settings.
 Both passed three of five checks. These single samples do not establish a
 latency change or quality improvement.
+The snapshot uses scorer v1. Scorer v2 tightens method, source attribution,
+patrol, and abstention checks, so its results require a new matched baseline.
 
 - For `lost-update-paraphrase`, frozen HTML chunks 275, 278, and 291 explain
   preventing lost updates in general, with If-Match, and with If-Unmodified-Since.

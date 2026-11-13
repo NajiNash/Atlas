@@ -37,7 +37,8 @@ def transition(run: ResearchRun, status: str, outcome: str | None = None) -> Non
         count("atlas_research_runs", outcome=terminal)
         emit("research.terminal", operation_id=run.id, outcome=terminal)
     if previous == "queued" and status == "planning":
-        duration("atlas_queue_wait", (timestamp - run.created_at).total_seconds(), job_kind="research")
+        wait = (timestamp - run.created_at).total_seconds()
+        duration("atlas_queue_wait", wait, job_kind="research")
         emit("research.claimed", operation_id=run.id)
 
 

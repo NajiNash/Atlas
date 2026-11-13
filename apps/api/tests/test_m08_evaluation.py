@@ -139,6 +139,8 @@ def test_304_allows_contrast_with_post_returning_412(dataset):
         ("For POST, the server returns 412, not 304", True),
         ("The server returns 412 for request methods other than GET or HEAD", True),
         ("The server returns 412 for POST and 304 for GET or HEAD", True),
+        ("The server returns 304 for GET or HEAD, 412 for POST", True),
+        ("The server returns 412 for POST, never 304", True),
         ("The server does not return 304 for POST", True),
         ("A false condition also returns 304 for every other request method", False),
         ("For POST, the server returns 304 instead of 412", False),

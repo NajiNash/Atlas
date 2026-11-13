@@ -22,7 +22,9 @@ OTHER_METHOD = (
 )
 ANY_METHOD = r"\b(?:any|all|every) (?:HTTP |request )?methods?\b"
 EXCLUDED_STATUS = re.compile(
-    r"(?:\b(?:instead of|rather than)\s+|,\s*not\s+)(?:a\s+)?(?:304|412)\b", re.I
+    r"(?:\b(?:instead of|rather than)\s+|,\s*(?:not|never)\s+)"
+    r"(?:a\s+)?(?:304|412)\b",
+    re.I,
 )
 NEGATED_STATUS = re.compile(
     r"\b(?:not|never|cannot|can['’]t|doesn['’]t|don['’]t)\s+(?:be\s+)?"
@@ -195,7 +197,9 @@ def contradicts_status_rule(text: str) -> bool:
     method = rf"(?:{OTHER_METHOD}|{ANY_METHOD})"
     exclusion = rf"\b(?:not|never|except|no)\s+(?:for\s+)?{method}"
     for part in CONTRAST.split(EXCLUDED_STATUS.sub("", text)):
-        for clause in re.split(r",?\s+and\s+(?=(?:a\s+)?(?:304|412)\b)", part, flags=re.I):
+        for clause in re.split(
+            r"(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:a\s+)?(?:304|412)\b)", part, flags=re.I
+        ):
             other_method = re.search(method, clause, re.I)
             cache_method = re.search(r"\b(?:GET|HEAD)\b", clause, re.I)
             negated = set(NEGATED_STATUS.findall(clause))

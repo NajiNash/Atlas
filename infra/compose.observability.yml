@@ -1,0 +1,61 @@
+services:
+  api:
+    environment: &telemetry
+      ATLAS_TELEMETRY_ENDPOINT: ${ATLAS_TELEMETRY_ENDPOINT:-http://collector:4318}
+  worker:
+    environment: *telemetry
+  indexer:
+    environment: *telemetry
+  recovery:
+    environment: *telemetry
+  research-worker:
+    environment: *telemetry
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.139.0
+    profiles: [observability]
+    command: ["--config=/etc/otelcol/config.yml"]
+    volumes:
+      - ./infra/observability/collector.yml:/etc/otelcol/config.yml:ro
+    mem_limit: 256m
+    environment:
+      GOMEMLIMIT: 180MiB
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=24h
+      - --storage.tsdb.retention.size=512MB
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - atlas_metrics:/prometheus
+    mem_limit: 384m
+  tempo:
+    image: grafana/tempo:2.9.0
+    profiles: [observability]
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./infra/observability/tempo.yml:/etc/tempo.yml:ro
+      - atlas_traces:/var/tempo
+    mem_limit: 384m
+  grafana:
+    image: grafana/grafana:12.3.0
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    ports:
+      - "127.0.0.1:${ATLAS_GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./infra/observability/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/dashboards:/var/lib/grafana/dashboards:ro
+    mem_limit: 256m
+
+volumes:
+  atlas_metrics:
+  atlas_traces:

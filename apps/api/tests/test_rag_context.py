@@ -537,3 +537,8 @@ def test_source_anchor_retains_its_actual_force_without_inventing_a_new_rule(sou
     schema = overview_schema(source)
     assert schema["properties"]["quote_id"]["enum"] == ["", "Q1"]
     assert prefix in schema["properties"]["meaning"]["pattern"]
+
+
+def test_focused_overview_uses_explicit_topic_for_retrieval():
+    question = "Give an overview of RFC 9110. Focus only on ETags."
+    assert contextual_query(question, None) == "ETags"

@@ -80,3 +80,10 @@ target until another excerpt opens. Editing a query cancels the old request, cle
 and prevents late responses from replacing a newer result. Workspace changes
 remount the search state. Existing loading/error/empty states and native mobile
 scrolling remain; no new decorative motion or model internals enter the user flow.
+
+## Observability dashboard
+
+The local Grafana dashboard pairs queue and stage percentiles with outcome rates.
+Chat response-start latency lives with the HTTP routes. First meaningful output
+and terminal outcomes have their own panels. Missing samples remain visible as
+empty series. See [M09 observability](m09-observability.md).

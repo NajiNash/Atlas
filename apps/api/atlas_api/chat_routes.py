@@ -126,6 +126,7 @@ def stream(
     workspace_id: UUID, body: ChatInput, request: Request, db: Database
 ) -> StreamingResponse:
     turn_id = claim(db, request, workspace_id, body)
+    request.state.chat_turn_id = turn_id
     return StreamingResponse(
         events(request, workspace_id, body, turn_id),
         media_type="text/event-stream",

@@ -1,9 +1,8 @@
 """Authorized candidates, reciprocal-rank fusion and optional bounded reranking."""
 
-import logging
+import re
 import unicodedata
 from collections.abc import Callable
-from time import perf_counter
 from uuid import UUID
 
 from sqlalchemy import Engine, and_, func, literal_column, or_, select, text
@@ -17,10 +16,12 @@ from atlas_api.rerank_profile import MAX_CANDIDATES
 from atlas_api.rerank_provider import Reranker, RerankUnavailable, validated_scores
 from atlas_api.retrieval import Passage, SearchResults, rank_passages
 from atlas_api.source_models import Source, SourceChunk
+from atlas_api.telemetry import count, operation
 
-logger = logging.getLogger("atlas.retrieval")
 CHANNEL_LIMIT = 32
 RRF_K = 60
+OVERWRITE = re.compile(r"\boverwrit(?:e[sn]?|ing|ten)\b", re.I)
+PREVENTION = re.compile(r"\b(?:prevent|avoid|stop|accident\w*|concurrent\w*)\b", re.I)
 
 
 def _passage(source: Source, chunk: SourceChunk, distance: float) -> Passage:
@@ -41,7 +42,17 @@ def _passage(source: Source, chunk: SourceChunk, distance: float) -> Passage:
 
 def lexical_query(query: str) -> str:
     # Normalize query syntax only. Stored source text and offsets are never rewritten.
-    return " ".join(unicodedata.normalize("NFKC", validate_query_text(query)).split())
+    normalized = " ".join(unicodedata.normalize("NFKC", validate_query_text(query)).split())
+    # Keep explicit search syntax intact. Natural-language questions may use
+    # everyday wording for the concurrency problem described by either phrase.
+    if (
+        normalized.endswith("?")
+        and not re.search(r'"|\bOR\b|(?:^|\s)-\S', normalized)
+        and OVERWRITE.search(normalized)
+        and PREVENTION.search(normalized)
+    ):
+        return f'{normalized} OR "lost update" OR "accidental overwrites"'
+    return normalized
 
 
 def lexical_passages(
@@ -215,21 +226,18 @@ def selected_source_reserves(
 
 def rerank(query: str, result: SearchResults, provider: Reranker) -> SearchResults:
     if not result.items:
+        count("atlas_operations", operation="reranking", outcome="skipped")
         return result.model_copy(update={"rerank_status": "empty"})
-    started = perf_counter()
-    try:
-        # Provider contract is validated again here for deterministic stand-ins/adapters.
-        scores = validated_scores(
-            provider.score(query, [item.text for item in result.items]), len(result.items)
-        )
-    except RerankUnavailable as exc:
-        logger.warning(
-            "rerank_fallback reason=%s candidates=%d seconds=%.3f",
-            exc.reason,
-            len(result.items),
-            perf_counter() - started,
-        )
-        return result.model_copy(update={"rerank_status": exc.reason})
+    with operation("reranking") as measurement:
+        try:
+            scores = validated_scores(
+                provider.score(query, [item.text for item in result.items]), len(result.items)
+            )
+        except RerankUnavailable as exc:
+            measurement.outcome = "skipped" if exc.reason == "not_configured" else "fallback"
+            measurement.category = exc.reason
+            return result.model_copy(update={"rerank_status": exc.reason})
+        measurement.outcome = "applied"
     ordered = sorted(
         zip(result.items, scores, strict=True),
         key=lambda pair: (
@@ -302,7 +310,7 @@ def retrieve(
     adjacent: bool = False,
     cover_sources: bool = False,
 ) -> SearchResults:
-    with Session(engine) as db:
+    with operation("candidate_search_fusion"), Session(engine) as db:
         db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY'))
         result = candidates(db, user_id, workspace_id, query, vector, source_ids)
         if adjacent:

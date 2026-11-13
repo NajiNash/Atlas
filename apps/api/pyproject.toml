@@ -14,7 +14,8 @@ dependencies = [
   "rq>=2.12,<3", "redis>=8.1,<9", "pypdf>=6.21.4,<7",
   "pycurl>=7.49,<8", "beautifulsoup4>=4.15,<5", "python-multipart>=0.0.33,<1",
   "certifi>=2026.10.23", "dnspython>=2.9,<3",
-  "pgvector>=0.5.1,<0.6", "httpx>=0.28,<1"
+  "pgvector>=0.5.1,<0.6", "httpx>=0.28,<1",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.1,<1.46"
 ]
 [project.optional-dependencies]
 dev = ["pytest>=8.3,<9", "ruff>=0.11,<1"]

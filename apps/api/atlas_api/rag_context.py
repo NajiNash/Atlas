@@ -250,6 +250,12 @@ def contextual_query(question: str, previous_question: str | None) -> str:
     )
     if previous_question and followup:
         return f"{previous_question[:240]}\nFollow-up: {question[:240]}"
+    if OVERVIEW.search(question):
+        clauses = SENTENCE_BREAK.split(intent_text(question))
+        for clause in clauses[1:]:
+            focus = re.fullmatch(r"\s*focus(?: only)? on (.+)", clause, re.I)
+            if focus:
+                return focus[1][:500]
     return question[:500]
 
 

@@ -266,3 +266,14 @@ differ because shared file-cache pages are charged separately. The 768 MiB cap
 and four-second inference deadline were not raised. The initial model download
 took about 237 seconds on the observed connection, so cold-start health grace is
 300 seconds; warm readiness is not delayed. This does not change request timeouts.
+
+### Query wording
+
+For natural-language questions about preventing overwrites, the lexical channel
+also searches the phrases "lost update" and "accidental overwrites". Explicit
+search syntax retains its existing behavior. The semantic-only evaluation still
+measures cosine ranking against the original query.
+
+Whole-document chat reads indexed passages in document order without a query
+embedding. When an overview request includes a separate "Focus on" instruction,
+focused retrieval uses that topic and generation receives the original question.

@@ -1,6 +1,5 @@
 """Lease claims, bounded extraction and atomic fenced publication."""
 
-import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
@@ -18,8 +17,8 @@ from atlas_api.source_extract import Extracted, extract_html, extract_pdf
 from atlas_api.source_models import Source, SourceChunk
 from atlas_api.source_storage import original_path
 from atlas_api.source_text import Chunk, chunk_text
+from atlas_api.telemetry import count, duration, emit, operation, start_export, stop_export
 
-logger = logging.getLogger("atlas.ingestion")
 CLAIM_LOCK = 0x41544C4153
 
 
@@ -30,6 +29,8 @@ class Claim:
     kind: str
     storage_key: UUID | None
     original_url: str | None
+    attempt: int
+    queue_seconds: float | None
 
 
 def claim(engine: Engine, settings: Settings, source_id: UUID, generation: int) -> Claim | None:
@@ -60,7 +61,10 @@ def claim(engine: Engine, settings: Settings, source_id: UUID, generation: int) 
         source.attempts += 1
         source.processing_at = timestamp
         source.lease_until = timestamp + timedelta(seconds=settings.job_timeout_seconds + 15)
-        return Claim(source.id, generation, source.kind, source.storage_key, source.original_url)
+        return Claim(
+            source.id, generation, source.kind, source.storage_key, source.original_url,
+            source.attempts, (timestamp - source.available_at).total_seconds(),
+        )
 
 
 def current_claim(db: Session, job: Claim) -> Source | None:
@@ -127,25 +131,38 @@ def publish(engine: Engine, job: Claim, result: Extracted, chunks: list[Chunk]) 
 def process(engine: Engine, settings: Settings, source_id: UUID, generation: int) -> None:
     job = claim(engine, settings, source_id, generation)
     if job is None:
+        count("atlas_job_events", job_kind="ingestion", outcome="unclaimed")
         return
-    try:
-        if job.kind == "pdf" and job.storage_key:
-            result = extract_pdf(original_path(settings.source_storage, job.storage_key), settings)
-        elif job.original_url:
-            body, final_url, media = fetch_html(job.original_url, settings)
-            result = extract_html(body, final_url, media, settings)
-        else:
-            raise IngestionError("source_invalid", "The source could not be processed.")
-        chunks = chunk_text(result.segments, settings.chunk_chars, settings.chunk_overlap)
-        publish(engine, job, result, chunks)
-    except IngestionError as error:
-        with Session(engine) as db, db.begin():
-            if source := current_claim(db, job):
-                fail(source, settings, error)
-        logger.info("source_attempt_failed source=%s code=%s", source_id, error.code)
+    with operation("ingestion_execute", operation_id=source_id, generation=generation) as work:
+        if job.queue_seconds is not None:
+            duration("atlas_queue_wait", job.queue_seconds, job_kind="ingestion")
+        emit("ingestion.claimed", operation_id=source_id, generation=generation,
+             attempt=job.attempt)
+        try:
+            if job.kind == "pdf" and job.storage_key:
+                result = extract_pdf(
+                    original_path(settings.source_storage, job.storage_key), settings,
+                )
+            elif job.original_url:
+                body, final_url, media = fetch_html(job.original_url, settings)
+                result = extract_html(body, final_url, media, settings)
+            else:
+                raise IngestionError("source_invalid", "The source could not be processed.")
+            chunks = chunk_text(result.segments, settings.chunk_chars, settings.chunk_overlap)
+            if not publish(engine, job, result, chunks):
+                work.outcome = "superseded"
+        except IngestionError as error:
+            work.outcome = "failure"
+            with Session(engine) as db, db.begin():
+                if source := current_claim(db, job):
+                    fail(source, settings, error)
+                    work.outcome = "retry" if source.status == "queued" else "failure"
+                else:
+                    work.outcome = "superseded"
 
 
 def run_job(source_id: str, generation: int) -> None:
+    start_export(forked_job=True)
     settings = get_settings()
     engine = make_engine(settings)
     try:
@@ -153,6 +170,8 @@ def run_job(source_id: str, generation: int) -> None:
     except Exception:
         # A crashed transaction is rolled back. Recovery reclaims the expired lease.
         # Database driver errors may include extracted content, so omit the exception.
-        logger.error("source_attempt_interrupted source=%s", source_id)
+        emit("ingestion.interrupted", operation_id=UUID(source_id), generation=generation,
+             outcome="failure")
     finally:
         engine.dispose()
+        stop_export()

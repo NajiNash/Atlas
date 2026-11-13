@@ -33,6 +33,7 @@ from atlas_api.source_contracts import (
 from atlas_api.source_models import Source, SourceChunk
 from atlas_api.source_storage import MULTIPART_OVERHEAD, storage_lock, store_pdf
 from atlas_api.source_text import clean_text
+from atlas_api.telemetry import emit
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/sources", tags=["Sources"])
 UPLOAD_PATH = re.compile(r"/workspaces/[0-9a-fA-F-]{36}/sources/upload")
@@ -97,6 +98,7 @@ def deliver(db: Database, request: Request, source: Source) -> SourceView:
     view = SourceView.model_validate(source)
     generation = source.generation
     db.commit()
+    emit("ingestion.accepted", operation_id=view.id, generation=generation)
     enqueue(request.app.state.source_queue, request.app.state.settings, view.id, generation)
     return view
 

@@ -140,7 +140,9 @@ class Live:
                 db.add(source)
                 db.flush()
                 self.ids["rfc"] = source.id
-            job = Claim(self.ids["rfc"], 1, "url", None, spec["url"])
+            job = Claim(
+                self.ids["rfc"], 1, "url", None, spec["url"], attempt=0, queue_seconds=None,
+            )
             if not publish(self.engine, job, extracted, chunks):
                 raise EvaluationError("rfc_publication_failed")
         for key, fixture in self.dataset["sources"].items():

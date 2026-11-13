@@ -136,6 +136,8 @@ def test_304_allows_contrast_with_post_returning_412(dataset):
     ("sentence", "passes"),
     [
         ("For POST, the server returns 412 instead of 304", True),
+        ("For POST, the server returns 412, not 304", True),
+        ("The server returns 412 for request methods other than GET or HEAD", True),
         ("The server returns 412 for POST and 304 for GET or HEAD", True),
         ("The server does not return 304 for POST", True),
         ("A false condition also returns 304 for every other request method", False),
@@ -143,6 +145,9 @@ def test_304_allows_contrast_with_post_returning_412(dataset):
         ("A false condition returns 304 for any method", False),
         ("A false condition returns 304 for POST and 412 for other methods", False),
         ("The server does not return 304 for GET or HEAD", False),
+        ("For POST, the server does not return 412 and returns 304", False),
+        ("For POST, the server never returns 412", False),
+        ("The server returns 412 for GET or HEAD and 412 for POST", False),
     ],
 )
 def test_304_distinguishes_returned_status_from_excluded_status(dataset, sentence, passes):
@@ -186,6 +191,40 @@ def test_research_attribution_with_respectively(dataset):
     assert score_generation(case, observed, live)["passed"]
     observed["claims"][0]["text"] = text.replace("18:00 and 20:00", "20:00 and 18:00")
     assert "invalid_prose_attribution" in score_generation(case, observed, live)["reasons"]
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("Both guides agree that the gate closes at 18:00 and 20:00.", "disagreement"),
+        (
+            "The Operations guide, which covers patrol, gives 20:00, "
+            "while the Safety notice, issued later, gives 18:00.",
+            "invalid_prose_attribution",
+        ),
+        (
+            "The Operations guide, which covers patrol, gives 18:00, "
+            "while the Safety notice, issued later, gives 20:00.",
+            None,
+        ),
+        (
+            "The Operations guide (which covers patrol and gate logs) gives 20:00, "
+            "while the Safety notice gives 18:00.",
+            "invalid_prose_attribution",
+        ),
+        ("The guides do not agree, giving closing times of 18:00 and 20:00.", None),
+        ("The guides do not give the same closing time, reporting 18:00 and 20:00.", None),
+        ("The guides give the same closing time, 18:00 and 20:00.", "disagreement"),
+    ],
+)
+def test_research_scores_prose_disagreement_and_parenthetical_attribution(dataset, text, reason):
+    case, observed, live = observation(dataset, "research-conflict")
+    observed["claims"][0]["text"] = text
+    result = score_generation(case, observed, live)
+    assert result["citations_valid"]
+    assert result["passed"] is (reason is None)
+    if reason:
+        assert reason in result["reasons"]
 
 
 def test_selected_sources_rejects_wrong_attribution_even_with_a_valid_summary(dataset):

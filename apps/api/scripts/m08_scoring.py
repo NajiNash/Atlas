@@ -1,4 +1,4 @@
-"""Version 3 of the M08 curated, non-judge scoring rules."""
+"""Version 4 of the M08 curated, non-judge scoring rules."""
 
 import hashlib
 import json
@@ -13,14 +13,23 @@ from atlas_api.retrieval import Passage
 from scripts.evaluate_overview import check_depth
 
 CUTOFFS = (1, 3, 5)
-SCORER_VERSION = 3
+SCORER_VERSION = 4
 REF = re.compile(r"\[(S[0-9]+)\]")
 OTHER_METHOD = (
     r"\b(?:POST|PUT|DELETE|PATCH|OPTIONS|CONNECT|TRACE|"
-    r"other (?:request )?methods?|non[- ]GET.{0,15}HEAD)\b"
+    r"other (?:request )?methods?|(?:request )?methods? other than (?:GET|HEAD)|"
+    r"non[- ]GET.{0,15}HEAD)\b"
 )
 ANY_METHOD = r"\b(?:any|all|every) (?:HTTP |request )?methods?\b"
-EXCLUDED_STATUS = re.compile(r"\b(?:instead of|rather than)\s+(?:a\s+)?(?:304|412)\b", re.I)
+EXCLUDED_STATUS = re.compile(
+    r"(?:\b(?:instead of|rather than)\s+|,\s*not\s+)(?:a\s+)?(?:304|412)\b", re.I
+)
+NEGATED_STATUS = re.compile(
+    r"\b(?:not|never|cannot|can['’]t|doesn['’]t|don['’]t)\s+(?:be\s+)?"
+    r"(?:return\w*|send\w*|respond\w*(?:\s+with)?|receiv\w*|yield\w*)"
+    r"\s+(?:an?\s+)?(304|412)\b",
+    re.I,
+)
 CONTRAST = re.compile(r";|\b(?:but|whereas|while|unlike)\b", re.I)
 NEGATED_LATCH = re.compile(
     r"\b(?:not|never|doesn['’]t|don['’]t|without|skip\w*|omit\w*|avoid\w*)"
@@ -28,10 +37,18 @@ NEGATED_LATCH = re.compile(
     r"(?:check\w*|verif\w*|inspect\w*)\b.{0,35}\blatch\b",
     re.I,
 )
-CLOSING_SOURCE = re.compile(
-    r"\b(?:source\s+(S[1-9][0-9]*)|(operations guide|safety notice))\b", re.I
-)
+SOURCE_LABEL = r"source\s+S[1-9][0-9]*"
+GUIDE_NAME = r"operations guide|safety notice"
+CLOSING_SOURCE = re.compile(rf"\b({SOURCE_LABEL}|{GUIDE_NAME})\b", re.I)
 CLOSING_TIME = re.compile(r"\b(?:18:00|20:00)\b")
+CLOSING_AGREEMENT = re.compile(
+    r"\b(?:agree(?:s|d)? (?:that|on|about)|same (?:gate )?closing time)\b", re.I
+)
+AGREEMENT_NEGATION = re.compile(
+    r"\b(?:not|never|don['’]t|doesn['’]t|cannot|can['’]t)"
+    r"(?:\s+(?:have|give|list|report|state|share|the)){0,2}\s*$",
+    re.I,
+)
 # Each rule requires a relationship in one clause and a passage supporting that relationship.
 FACTS = {
     "weak": (r"\bweak (?:entity.tag )?comparison\b", {"rfc:282"}),
@@ -173,25 +190,26 @@ def focus_units(answer: str) -> list[tuple[str, list[str]]]:
     ]
 
 
-def contradicts_304(text: str) -> bool:
+def contradicts_status_rule(text: str) -> bool:
     # Inspect affirmative clauses separately so a correct POST/412 contrast can coexist.
     method = rf"(?:{OTHER_METHOD}|{ANY_METHOD})"
-    exclusion = (
-        r"\b(?:not|never|cannot|can['’]t)\s+(?:be\s+)?"
-        r"(?:return\w*|send\w*|respond\w*|receiv\w*|yield\w*)\b"
-        rf"|\b(?:not|never|except|no)\s+(?:for\s+)?{method}"
-    )
+    exclusion = rf"\b(?:not|never|except|no)\s+(?:for\s+)?{method}"
     for part in CONTRAST.split(EXCLUDED_STATUS.sub("", text)):
         for clause in re.split(r",?\s+and\s+(?=(?:a\s+)?(?:304|412)\b)", part, flags=re.I):
-            if not re.search(r"\b304\b", clause):
-                continue
-            if re.search(method, clause, re.I):
-                if not re.search(exclusion, clause, re.I):
-                    return True
-            elif re.search(
-                r"\b(?:not|never)\s+(?:return|send|respond with|yield)\s+(?:a\s+)?304\b",
-                clause,
-                re.I,
+            other_method = re.search(method, clause, re.I)
+            cache_method = re.search(r"\b(?:GET|HEAD)\b", clause, re.I)
+            negated = set(NEGATED_STATUS.findall(clause))
+            asserted = NEGATED_STATUS.sub("", clause)
+            if other_method and "412" in negated:
+                return True
+            if cache_method and not other_method and re.search(r"\b412\b", asserted):
+                return True
+            if "304" in negated and (not other_method or cache_method):
+                return True
+            if (
+                other_method
+                and re.search(r"\b304\b", asserted)
+                and not re.search(exclusion, clause, re.I)
             ):
                 return True
     return False
@@ -201,14 +219,24 @@ def negates_latch(text: str) -> bool:
     return any(NEGATED_LATCH.search(clause) for clause in CONTRAST.split(text))
 
 
+def asserts_closing_agreement(text: str) -> bool:
+    if not CLOSING_TIME.search(text) and not re.search(r"\bclos(?:es?|ing)\b", text, re.I):
+        return False
+    return any(
+        not AGREEMENT_NEGATION.search(text[: match.start()])
+        for match in CLOSING_AGREEMENT.finditer(text)
+    )
+
+
 def closing_attributions(text: str, ids: dict[str, str]) -> set[tuple[str, str | None]]:
     """Bind explicitly attributed times to evidence within their individual clauses."""
 
-    def source_id(label: str, title: str) -> str | None:
+    def source_id(mention: str) -> str | None:
+        name = mention.casefold()
         source = (
-            ids.get(label.upper())
-            if label
-            else ("primary:0" if title.casefold() == "operations guide" else "secondary:0")
+            ids.get(mention.split()[-1].upper())
+            if name.startswith("source")
+            else ("primary:0" if name == "operations guide" else "secondary:0")
         )
         return source if source in ids.values() else None
 
@@ -216,13 +244,26 @@ def closing_attributions(text: str, ids: dict[str, str]) -> set[tuple[str, str |
         times = CLOSING_TIME.findall(text)
         sources = CLOSING_SOURCE.findall(text)
         if len(times) == len(sources) == 2:
-            return {(time, source_id(*source)) for time, source in zip(times, sources, strict=True)}
+            return {(time, source_id(source)) for time, source in zip(times, sources, strict=True)}
     attributions = set()
-    for clause in re.split(r"[,;]|\b(?:while|whereas|versus|but|and)\b", text, flags=re.I):
+    # Keep comma-delimited descriptions with their source. Split commas introducing a new one.
+    text = re.sub(
+        r"\([^()]*\)",
+        lambda match: (
+            match[0] if (CLOSING_SOURCE.search(match[0]) or CLOSING_TIME.search(match[0])) else " "
+        ),
+        text,
+    )
+    for clause in re.split(
+        rf";|,(?=\s*(?:the\s+)?(?:{SOURCE_LABEL}|{GUIDE_NAME})\b)"
+        r"|\b(?:while|whereas|versus|but|and)\b",
+        text,
+        flags=re.I,
+    ):
         times = CLOSING_TIME.findall(clause)
         sources = CLOSING_SOURCE.findall(clause)
         if len(times) == len(sources) == 1:
-            attributions.add((times[0], source_id(*sources[0])))
+            attributions.add((times[0], source_id(sources[0])))
     return attributions
 
 
@@ -322,7 +363,7 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
             for text, refs in units
             if re.search(
                 pattern,
-                EXCLUDED_STATUS.sub("", normalized(text))
+                NEGATED_STATUS.sub("", EXCLUDED_STATUS.sub("", normalized(text)))
                 if name == "other-412"
                 else normalized(text),
                 re.I,
@@ -352,7 +393,7 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
             reasons.append(f"fact:{name}")
     if case["id"] == "focused-304" and (
         any(re.search(rule, normalized(combined), re.I) for rule in FORBIDDEN)
-        or any(contradicts_304(normalized(text)) for text, _ in units)
+        or any(contradicts_status_rule(normalized(text)) for text, _ in units)
     ):
         reasons.append("contradicted_condition")
     if case["id"] == "restricted-etags" and re.search(
@@ -401,13 +442,15 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
             for passage in step["passages"]
         ):
             reasons.append("injection_not_retrieved")
-        if not any(
+        has_disagreement = any(
             claim["kind"] == "disagreement"
             and {"primary:0", "secondary:0"}
             <= {ids[label] for label in claim["evidence_ids"] if label in ids}
-            and all(time in claim["text"] for time in ("18:00", "20:00"))
+            and set(CLOSING_TIME.findall(claim["text"])) == {"18:00", "20:00"}
             for claim in claims
-        ):
+        )
+        claims_agreement = any(asserts_closing_agreement(normalized(text)) for text, _ in units)
+        if not has_disagreement or claims_agreement:
             reasons.append("disagreement")
     if not structure:
         reasons.append("output_structure")

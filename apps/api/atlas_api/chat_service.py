@@ -148,18 +148,19 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
     if not complete or (body.source_ids and complete != total):
         return Prepared([], [], False, total - complete, "sources_indexing")
     overview = is_overview(body.question, source_titles or ())
-    try:
-        with operation("query_embedding"):
-            vector = request.app.state.embedding_provider.encode_query(query)
-    except QueryTooLong as exc:
-        raise GenerationError("context_limit") from exc
-    except InferenceUnavailable as exc:
-        raise GenerationError("retrieval_unavailable") from exc
+
     def live() -> None:
         check_live(request, workspace_id, body, turn_id, [])
 
     retrieval_status = 'overview'
     if not overview:
+        try:
+            with operation("query_embedding"):
+                vector = request.app.state.embedding_provider.encode_query(query)
+        except QueryTooLong as exc:
+            raise GenerationError("context_limit") from exc
+        except InferenceUnavailable as exc:
+            raise GenerationError("retrieval_unavailable") from exc
         try:
             found = retrieve(request.app.state.engine, user_id, workspace_id, query, vector,
                              request.app.state.reranker, 24, body.source_ids, live, adjacent=True)

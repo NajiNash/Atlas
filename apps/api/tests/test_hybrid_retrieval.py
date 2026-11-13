@@ -448,3 +448,18 @@ def test_focused_retrieval_reserves_candidates_for_small_selected_source(search_
     )
     assert fallback.rerank_status == "invalid_response"
     assert {item.source_id for item in fallback.items} == {large}
+
+
+def test_overwrite_paraphrase_retrieves_lost_update_passage(search_stack):
+    _, engine, delivery, workspace = search_stack
+    source = ready_source(engine, workspace, [
+        "A paint editor changes an illustration.",
+        "Concurrent requests can prevent the lost update problem using preconditions.",
+    ])
+    indexing.reconcile(engine, delivery)
+    indexing.process(engine, Encoder(), source, 1)
+    with Session(engine) as db:
+        user_id = db.scalar(select(Membership.user_id).where(Membership.workspace_id == workspace))
+        query = "How can one editor stop a second editor from accidentally overwriting their work?"
+        result = candidates(db, user_id, workspace, query, unit(0))
+    assert result.items[0].ordinal == 1

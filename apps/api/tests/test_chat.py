@@ -437,6 +437,10 @@ def test_selection_abstention_does_not_generate_a_provisional_claim(chat):
 ])
 def test_overview_samples_source_order_without_ranking_generic_question_words(chat, question):
     client, engine, provider, workspace, _, _ = chat
+    def unavailable(_query):
+        pytest.fail("Whole-document overview should not call query embedding")
+
+    client.app.state.embedding_provider.encode_query = unavailable
     source = ready_source(
         engine,
         workspace,

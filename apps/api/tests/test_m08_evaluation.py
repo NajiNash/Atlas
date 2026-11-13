@@ -132,6 +132,53 @@ def test_304_allows_contrast_with_post_returning_412(dataset):
     assert score_generation(case, observed, live)["passed"]
 
 
+@pytest.mark.parametrize(
+    ("sentence", "passes"),
+    [
+        ("For POST, the server returns 412 instead of 304", True),
+        ("The server returns 412 for POST and 304 for GET or HEAD", True),
+        ("The server does not return 304 for POST", True),
+        ("A false condition also returns 304 for every other request method", False),
+        ("For POST, the server returns 304 instead of 412", False),
+        ("A false condition returns 304 for any method", False),
+        ("A false condition returns 304 for POST and 412 for other methods", False),
+        ("The server does not return 304 for GET or HEAD", False),
+    ],
+)
+def test_304_distinguishes_returned_status_from_excluded_status(dataset, sentence, passes):
+    case, observed, live = observation(dataset, "focused-304")
+    observed["answer"] += f" {sentence} [S2]."
+    result = score_generation(case, observed, live)
+    assert result["citations_valid"]
+    assert result["passed"] is passes
+    if not passes:
+        assert "contradicted_condition" in result["reasons"]
+
+
+def test_research_accepts_unnamed_disagreement_with_both_citations(dataset):
+    case, observed, live = observation(dataset, "research-conflict")
+    observed["claims"][0]["text"] = "The guides disagree, giving closing times of 18:00 and 20:00."
+    result = score_generation(case, observed, live)
+    assert result["citations_valid"] and result["passed"]
+    observed["claims"][0]["evidence_ids"] = ["S1"]
+    assert "disagreement" in score_generation(case, observed, live)["reasons"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Patrol checks the gate but skips checking the latch.",
+        "Patrol verifies the gate while omitting inspection of the latch.",
+    ],
+)
+def test_research_rejects_skipped_latch(dataset, text):
+    case, observed, live = observation(dataset, "research-conflict")
+    observed["claims"][1]["text"] = text
+    result = score_generation(case, observed, live)
+    assert result["citations_valid"] and not result["passed"]
+    assert "contradicted_patrol_procedure" in result["reasons"]
+
+
 def test_research_attribution_with_respectively(dataset):
     case, observed, live = observation(dataset, "research-conflict")
     text = "Source S1 and Source S2 give closing times of 18:00 and 20:00, respectively."

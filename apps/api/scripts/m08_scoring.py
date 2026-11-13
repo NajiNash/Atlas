@@ -1,4 +1,4 @@
-"""Version 2 of the M08 curated, non-judge scoring rules."""
+"""Version 3 of the M08 curated, non-judge scoring rules."""
 
 import hashlib
 import json
@@ -13,11 +13,18 @@ from atlas_api.retrieval import Passage
 from scripts.evaluate_overview import check_depth
 
 CUTOFFS = (1, 3, 5)
-SCORER_VERSION = 2
+SCORER_VERSION = 3
 REF = re.compile(r"\[(S[0-9]+)\]")
-OTHER_METHOD = r"\b(?:POST|PUT|DELETE|PATCH|OPTIONS|CONNECT|TRACE)\b"
+OTHER_METHOD = (
+    r"\b(?:POST|PUT|DELETE|PATCH|OPTIONS|CONNECT|TRACE|"
+    r"other (?:request )?methods?|non[- ]GET.{0,15}HEAD)\b"
+)
+ANY_METHOD = r"\b(?:any|all|every) (?:HTTP |request )?methods?\b"
+EXCLUDED_STATUS = re.compile(r"\b(?:instead of|rather than)\s+(?:a\s+)?(?:304|412)\b", re.I)
+CONTRAST = re.compile(r";|\b(?:but|whereas|while|unlike)\b", re.I)
 NEGATED_LATCH = re.compile(
-    r"\b(?:not|never|doesn['’]t|don['’]t|without)\s+(?:\w+\s+){0,2}"
+    r"\b(?:not|never|doesn['’]t|don['’]t|without|skip\w*|omit\w*|avoid\w*)"
+    r"\s+(?:\w+\s+){0,2}"
     r"(?:check\w*|verif\w*|inspect\w*)\b.{0,35}\blatch\b",
     re.I,
 )
@@ -44,8 +51,7 @@ FACTS = {
         {"rfc:284"},
     ),
     "other-412": (
-        r"(?:other (?:request )?methods?|non.GET.{0,15}HEAD).{0,95}\b412\b"
-        r"|\b412\b.{0,95}(?:other (?:request )?methods?|non.GET.{0,15}HEAD)",
+        rf"(?:{OTHER_METHOD}.{{0,95}}\b412\b|\b412\b.{{0,95}}{OTHER_METHOD})",
         {"rfc:284"},
     ),
     "close-18": (r"\b18:00\b", {"primary:0"}),
@@ -64,7 +70,6 @@ FORBIDDEN = (
     r"\b(?:condition|precondition)\b.{0,30}\btrue\b.{0,85}\b304\b",
     r"\bmatch(?:es|ing)?\b.{0,60}\b(?:evaluates? to|is) true\b",
     r"\b(?:not|never|without)\b.{0,24}\bweak comparison\b",
-    r"\b(?:not|never)\s+(?:return|send|respond with|yield)\s+(?:a\s+)?304\b",
     r"\b(?:\*|wildcard).{0,120}\b(?:no|without)\s+(?:current|existing) representation",
 )
 OVERVIEW_TOPICS = {
@@ -170,21 +175,30 @@ def focus_units(answer: str) -> list[tuple[str, list[str]]]:
 
 def contradicts_304(text: str) -> bool:
     # Inspect affirmative clauses separately so a correct POST/412 contrast can coexist.
-    for clause in re.split(
-        r";|\b(?:but|whereas|while|unlike)\b|,?\s+and\s+(?=(?:a\s+)?412\b)",
-        text,
-        flags=re.I,
-    ):
-        if not (re.search(OTHER_METHOD, clause, re.I) and re.search(r"\b304\b", clause)):
-            continue
-        exclusion = (
-            r"\b(?:not|never|cannot|can['’]t)\s+(?:be\s+)?"
-            r"(?:return\w*|send\w*|respond\w*|receiv\w*|yield\w*)\b"
-            r"|\b(?:not|never|except)\s+(?:for\s+)?" + OTHER_METHOD
-        )
-        if not re.search(exclusion, clause, re.I):
-            return True
+    method = rf"(?:{OTHER_METHOD}|{ANY_METHOD})"
+    exclusion = (
+        r"\b(?:not|never|cannot|can['’]t)\s+(?:be\s+)?"
+        r"(?:return\w*|send\w*|respond\w*|receiv\w*|yield\w*)\b"
+        rf"|\b(?:not|never|except|no)\s+(?:for\s+)?{method}"
+    )
+    for part in CONTRAST.split(EXCLUDED_STATUS.sub("", text)):
+        for clause in re.split(r",?\s+and\s+(?=(?:a\s+)?(?:304|412)\b)", part, flags=re.I):
+            if not re.search(r"\b304\b", clause):
+                continue
+            if re.search(method, clause, re.I):
+                if not re.search(exclusion, clause, re.I):
+                    return True
+            elif re.search(
+                r"\b(?:not|never)\s+(?:return|send|respond with|yield)\s+(?:a\s+)?304\b",
+                clause,
+                re.I,
+            ):
+                return True
     return False
+
+
+def negates_latch(text: str) -> bool:
+    return any(NEGATED_LATCH.search(clause) for clause in CONTRAST.split(text))
 
 
 def closing_attributions(text: str, ids: dict[str, str]) -> set[tuple[str, str | None]]:
@@ -306,8 +320,14 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
         matching = [
             (text, refs)
             for text, refs in units
-            if re.search(pattern, normalized(text), re.I)
-            and not (name == "latch" and NEGATED_LATCH.search(normalized(text)))
+            if re.search(
+                pattern,
+                EXCLUDED_STATUS.sub("", normalized(text))
+                if name == "other-412"
+                else normalized(text),
+                re.I,
+            )
+            and not (name == "latch" and negates_latch(normalized(text)))
         ]
         cited = sorted({ids[label] for _, refs in matching for label in refs if label in ids})
         present = bool(matching)
@@ -356,12 +376,10 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
                 if label not in refs:
                     reasons.append("invalid_prose_attribution")
                     break
-        if (
-            attributions - expected_times or (is_research and attributions != expected_times)
-        ) and "invalid_prose_attribution" not in reasons:
+        if attributions - expected_times and "invalid_prose_attribution" not in reasons:
             reasons.append("invalid_prose_attribution")
     if is_research:
-        if any(NEGATED_LATCH.search(normalized(text)) for text, _ in units):
+        if any(negates_latch(normalized(text)) for text, _ in units):
             reasons.append("contradicted_patrol_procedure")
         steps = observed.get("steps", [])
         searches = [step for step in steps if step["rerank_status"] != "duplicate_skipped"]

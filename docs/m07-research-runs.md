@@ -70,10 +70,22 @@ with `docker compose --profile llm up --build -d --wait`.
 The real Chromium case uploads synthetic PDFs, including a malicious instruction
 in an indexed source, and uses local Qwen. Point it at an already running
 disposable frontend by setting `ATLAS_E2E_BASE_URL` to an HTTP loopback origin
-on an explicit port other than 3000. For example, in PowerShell:
+on an explicit port other than 3000. Generate a fresh ID with
+`[guid]::NewGuid()` in PowerShell. Start disposable PostgreSQL with
+`postgres -c cluster_name=atlas-m07-<ID without hyphens>`. Give the disposable API
+the same ID, including hyphens, in `ATLAS_RESEARCH_E2E_STACK_ID`. Start that API
+from `apps/api` with
+`uvicorn research_acceptance_api:app --app-dir tests --host 0.0.0.0 --port 8000`,
+and point the disposable frontend's `ATLAS_API_INTERNAL_URL` at it. Run the worker
+against the same disposable database.
+
+Before registration, the test checks the cluster identity through the actual
+frontend proxy. The acceptance API also checks the database identity on each new
+connection. The test account is removed when the disposable database is discarded.
 
 ```powershell
 $env:ATLAS_E2E_BASE_URL = 'http://localhost:3017'
+$env:ATLAS_RESEARCH_E2E_STACK_ID = '<same disposable stack UUID>'
 $env:ATLAS_REAL_RESEARCH_E2E = '1'
 npm run test:e2e -- --workers=1 research-runs.spec.ts
 ```

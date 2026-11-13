@@ -29,6 +29,7 @@ function allowed(route: string, method: string): boolean {
       return (
         route === "auth/me" ||
         route === "workspaces" ||
+        route === "test/research-stack" ||
         [workspace, sourceList, source, chunksPath, conversations, conversation, chatConfig,
           researchRuns, researchRun].some((pattern) =>
           pattern.test(route),

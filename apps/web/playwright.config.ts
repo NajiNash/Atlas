@@ -9,6 +9,11 @@ if (process.env.ATLAS_REAL_RESEARCH_E2E) {
       origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
     throw new Error("Real Research Runs tests require ATLAS_E2E_BASE_URL on a disposable loopback port other than 3000.");
   }
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
+    process.env.ATLAS_RESEARCH_E2E_STACK_ID ?? "",
+  )) {
+    throw new Error("Real Research Runs tests require ATLAS_RESEARCH_E2E_STACK_ID from the disposable stack.");
+  }
 }
 
 export default defineConfig({

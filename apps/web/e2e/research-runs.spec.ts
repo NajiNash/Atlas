@@ -9,6 +9,15 @@ test("real Qwen researches conflicting selected sources and restores the cited r
 }) => {
   test.skip(!process.env.ATLAS_REAL_RESEARCH_E2E, "Requires isolated local Qwen and indexed PDFs");
   test.setTimeout(600000);
+  const preflight = await page.request.get("/api/atlas/test/research-stack", {
+    maxRedirects: 0,
+    timeout: 12000,
+  });
+  const isolationError = "The frontend proxy must reach the API backed by this disposable database.";
+  expect(preflight.status(), isolationError).toBe(200);
+  expect(await preflight.json(), isolationError).toEqual({
+    stack_id: process.env.ATLAS_RESEARCH_E2E_STACK_ID,
+  });
   const workspaceName = "Disposable M07 research acceptance";
   let base: string | undefined;
   try {

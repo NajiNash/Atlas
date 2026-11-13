@@ -100,3 +100,12 @@ to an observable authorized hybrid fallback without making API readiness depend
 on its model. M05's inherited dependency registration, deletion triggers, writer
 fence, quotation validation and atomic publication are unchanged. See
 [M06 boundaries and measurements](m06-hybrid-retrieval.md).
+
+## M08 evaluation
+
+The versioned [M08 suite](m08-rag-evaluation.md) uses a fixed corpus and
+fixture-level evidence identifiers. The deterministic runner checks metric math,
+scoring, and controlled Atlas behavior. The real runner creates a fresh workspace
+in an identity-checked disposable stack, calls the existing retrieval, chat, and
+Research Runs paths, and maps live citations back to the fixture manifest. The
+report preserves ranked evidence and per-case failures for both modes.

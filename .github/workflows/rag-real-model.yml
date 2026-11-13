@@ -1,10 +1,16 @@
 name: Atlas real local RAG
 on:
   workflow_dispatch:
+    inputs:
+      m08:
+        description: Run the versioned M08 suite instead of the historical evaluations
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   real-rag:
+    if: ${{ !inputs.m08 }}
     runs-on: ubuntu-latest
     # Includes M06 corpus/PDF/full-HTML evaluations in addition to M05 generation.
     timeout-minutes: 40
@@ -58,3 +64,49 @@ jobs:
             .tmp/m06*-retrieval.json
       - run: docker compose logs --tail 70 api ollama indexer embedding reranker
         if: failure()
+  m08:
+    if: ${{ inputs.m08 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ATLAS_TEST_MODEL_CACHE: ${{ github.workspace }}/.tmp/ci-model-cache
+      ATLAS_TEST_OLLAMA_CACHE: ${{ github.workspace }}/.tmp/ci-ollama
+      COMPOSE_FILE: docker-compose.yml:infra/compose.ci.yml:infra/compose.llm-ci.yml:infra/compose.m08.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .tmp/ci-model-cache
+          key: atlas-model-${{ runner.os }}-${{ hashFiles('apps/api/atlas_api/embedding_profile.py', 'apps/api/atlas_api/rerank_profile.py', 'infra/embedding-requirements.lock') }}
+      - uses: actions/cache@v4
+        with:
+          path: .tmp/ci-ollama
+          key: atlas-qwen35-4b-d8b0f5e9760c-${{ runner.os }}
+      - name: Create disposable project identity
+        run: |
+          id=$(cat /proc/sys/kernel/random/uuid)
+          echo "ATLAS_M08_STACK_ID=$id" >> "$GITHUB_ENV"
+          echo "ATLAS_M08_STACK_HEX=${id//-/}" >> "$GITHUB_ENV"
+          echo "COMPOSE_PROJECT_NAME=atlas-m08-${id%%-*}" >> "$GITHUB_ENV"
+      - name: Start isolated M08 services
+        run: |
+          mkdir -p "$ATLAS_TEST_MODEL_CACHE" "$ATLAS_TEST_OLLAMA_CACHE"
+          sudo chown -R 1000:1000 "$ATLAS_TEST_MODEL_CACHE"
+          docker compose --profile llm up --build -d --wait --wait-timeout 300 api worker recovery indexer reranker ollama research-worker
+          docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
+      - name: Run real M08 evaluation
+        run: |
+          curl --fail --silent --show-error https://www.rfc-editor.org/rfc/rfc9110.html --output .tmp/rfc9110.html
+          docker compose cp .tmp/rfc9110.html api:/tmp/rfc9110.html
+          docker compose exec -T api python -m scripts.evaluate_m08 real --api-url http://127.0.0.1:8000 \
+            --stack-id "$ATLAS_M08_STACK_ID" --rfc-html /tmp/rfc9110.html --commit "$GITHUB_SHA" --dirty no --output /tmp/m08-real.json
+      - name: Collect M08 report
+        if: always()
+        run: |
+          docker compose cp api:/tmp/m08-real.json .tmp/m08-real.json || true
+          sudo chown -R "$(id -u):$(id -g)" "$ATLAS_TEST_MODEL_CACHE" "$ATLAS_TEST_OLLAMA_CACHE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m08-real
+          path: .tmp/m08-real.json

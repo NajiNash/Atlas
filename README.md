@@ -24,6 +24,9 @@ Milestone 07 adds private Research Runs in the workspace. Atlas plans
 subquestions, searches indexed sources through a bounded tool, and saves a
 cited report. See [M07 operation, migration, and acceptance](docs/m07-research-runs.md).
 
+[M08 evaluation](docs/m08-rag-evaluation.md) measures retrieval, grounded answers,
+citations, and Research Runs with deterministic checks and an opt-in real-model suite.
+
 ## Run on Windows 11
 
 Install Git, VS Code, and Docker Desktop with the WSL2 backend; switch Docker to Linux containers and ensure it is running. In PowerShell, from the repository root:

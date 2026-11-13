@@ -110,9 +110,11 @@ Keep raw outputs in the ignored `.tmp` directory.
 
 ## Findings on the accepted M07 runtime
 
-- `lost-update-paraphrase` missed the labeled passage in the first five results
-  for semantic, hybrid and applied MiniLM reranking. Inspect each row's ranking
-  before changing relevance labels or retrieval behavior.
+- For `lost-update-paraphrase`, frozen HTML chunks 275, 278, and 291 explain
+  preventing lost updates in general, with If-Match, and with If-Unmodified-Since.
+  The first run missed the general passage. Applied MiniLM retrieved both
+  method-specific passages. The semantic and hybrid paths retrieved none of the
+  three in their top five.
 - The exact `restricted-etags` question routed to focused retrieval, but its
   observed context used RFC chunks 0, 447 and 355. Qwen claimed the RFC did not
   define ETags beyond their inclusion in a 304 response. The benchmark now

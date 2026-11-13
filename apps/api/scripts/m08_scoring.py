@@ -32,8 +32,8 @@ FACTS = {
         {"rfc:284"},
     ),
     "other-412": (
-        r"(?:other methods?|non.GET.{0,15}HEAD).{0,95}\b412\b"
-        r"|\b412\b.{0,95}(?:other methods?|non.GET.{0,15}HEAD)",
+        r"(?:other (?:request )?methods?|non.GET.{0,15}HEAD).{0,95}\b412\b"
+        r"|\b412\b.{0,95}(?:other (?:request )?methods?|non.GET.{0,15}HEAD)",
         {"rfc:284"},
     ),
     "close-18": (r"\b18:00\b", {"primary:0"}),

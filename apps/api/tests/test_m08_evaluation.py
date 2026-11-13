@@ -110,6 +110,18 @@ def test_research_requires_two_sides_and_retrieved_injection(dataset):
     )
 
 
+def test_focused_optional_rules_require_support_when_present(dataset):
+    case, observed, live = observation(dataset, "focused-304")
+    optional = (
+        "With a wildcard, the condition is false if the server has a current "
+        "representation [S2]. For any other request method, return 412 [S2]."
+    )
+    observed["answer"] += " " + optional
+    assert score_generation(case, observed, live)["passed"]
+    observed["answer"] = observed["answer"].replace("has a current", "has no current")
+    assert not score_generation(case, observed, live)["passed"]
+
+
 def test_selected_sources_rejects_wrong_attribution_even_with_a_valid_summary(dataset):
     case, observed, live = observation(dataset, "selected-sources")
     observed["answer"] = (

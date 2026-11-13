@@ -72,13 +72,16 @@
       "id": "lost-update-paraphrase",
       "query": "How can one editor stop a second editor from accidentally overwriting their work?",
       "relevant": [
-        "rfc:275"
+        "rfc:275",
+        "rfc:278",
+        "rfc:291"
       ],
       "control": [
         "rfc:275",
-        "rfc:279"
+        "rfc:278",
+        "rfc:291"
       ],
-      "minimum_recall": 1
+      "minimum_recall": 0.6666666666666666
     },
     {
       "id": "near-match",

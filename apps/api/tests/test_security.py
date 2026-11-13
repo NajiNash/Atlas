@@ -51,3 +51,18 @@ def test_production_requires_secure_cookie():
         cors_origins=["https://atlas.example"],
     )
     assert settings.cookie_name == "__Host-atlas_session"
+
+@pytest.mark.parametrize("origin", [
+    "https://*", "https://:443", "https://atlas.example:wrong",
+    "https://atlas.example:65536", "https://atlas.example?",
+    "https://atlas.example#", "https://atlas.example\\evil.example",
+])
+def test_malformed_origins_are_rejected(origin):
+    with pytest.raises(ValidationError, match="explicit HTTP or HTTPS origins"):
+        Settings(_env_file=None, cors_origins=[origin])
+
+
+def test_settings_errors_hide_input_values():
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None, database_url="bad://private-credential-marker")
+    assert "private-credential-marker" not in str(error.value)

@@ -103,6 +103,28 @@ def deliver(db: Database, request: Request, source: Source) -> SourceView:
     return view
 
 
+class UploadParser(MultiPartParser):
+    """Close staged files on interruption and require the final multipart boundary."""
+
+    complete = False
+
+    def on_end(self) -> None:
+        self.complete = True
+
+    async def parse(self) -> FormData:
+        try:
+            form = await super().parse()
+            if not self.complete:
+                raise MultiPartException("Incomplete multipart upload.")
+            return form
+        except BaseException:
+            # Starlette only handles its own parser exceptions. Closing the
+            # spools synchronously also works inside a cancelled upload task.
+            for staged in self._files_to_close_on_error:
+                staged.close()
+            raise
+
+
 async def read_upload(request: Request, maximum: int) -> FormData:
     limit = maximum + MULTIPART_OVERHEAD
     size = request.headers.get("content-length")
@@ -119,7 +141,7 @@ async def read_upload(request: Request, maximum: int) -> FormData:
 
     try:
         with anyio.fail_after(45):
-            return await MultiPartParser(
+            return await UploadParser(
                 request.headers, bounded_stream(), max_files=1, max_fields=0
             ).parse()
     except MultiPartException as exc:

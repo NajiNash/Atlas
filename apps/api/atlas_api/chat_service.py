@@ -376,6 +376,13 @@ async def events(
             yield event("status", message="Selecting source evidence")
             prepared = await anyio.to_thread.run_sync(prepare, request, workspace_id, body, turn_id)
             settings = request.app.state.settings
+            evidence_sources = list({item.source_id for item in prepared.evidence})
+
+            async def revalidate_output() -> None:
+                await anyio.to_thread.run_sync(
+                    check_live, request, workspace_id, body, turn_id, evidence_sources,
+                )
+
             selection_usage = {}
             last_check = monotonic()
             if not prepared.abstention:
@@ -470,6 +477,7 @@ async def events(
                             if not prepared.overview:
                                 sentences = focused_sentences(piece.text, evidence, partial=True)
                                 for sentence in sentences[len(visible_sentences):]:
+                                    await revalidate_output()
                                     yield event("delta", text=(" " if visible_sentences else "") +
                                                 sentence)
                                     visible_sentences.append(sentence)
@@ -498,6 +506,7 @@ async def events(
                     if prepared.overview:
                         if len(result.text) + len(prefix) + len(piece.text) > MAX_ANSWER_CHARS:
                             raise GenerationError("response_limit")
+                        await revalidate_output()
                         yield event("delta", text=prefix + piece.text)
                     result.text += prefix + piece.text
                 labels = [] if prepared.abstention else validate_answer(

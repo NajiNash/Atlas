@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 from test_auth_workspaces import HEADERS, register
@@ -19,7 +19,7 @@ from atlas_api.chat_models import ChatTurn
 from atlas_api.chat_service import events as stream_events
 from atlas_api.chat_store import claim
 from atlas_api.llm_provider import GenerationError
-from atlas_api.models import Membership, User
+from atlas_api.models import AuthSession, Membership, User, now
 from atlas_api.source_models import Source
 from atlas_api.source_text import Segment, chunk_text
 
@@ -714,3 +714,21 @@ def test_retrieval_database_failure_is_terminal_and_does_not_expose_internal_tex
     client, _, _, workspace, _, conversation = chat
     turn = client.get(f'/workspaces/{workspace}/conversations/{conversation}').json()['turns'][-1]
     assert turn['status'] == 'failed' and turn['answer'] is None and turn['citations'] == []
+
+def test_revocation_before_answer_fragment_withholds_output(chat, monkeypatch):
+    _, engine, provider, _, _, _ = chat
+
+    def revoke():
+        with Session(engine) as db, db.begin():
+            db.execute(update(AuthSession).values(revoked_at=now()))
+
+    # Hold the polling clock still so this tests the output boundary directly.
+    monkeypatch.setattr("atlas_api.chat_service.monotonic", lambda: 0)
+    provider.after_delta = revoke
+    stream = events(send(chat))
+    assert stream[-1]["type"] == "error"
+    assert not any(item["type"] in {"delta", "citations", "done"} for item in stream)
+    with Session(engine) as db:
+        turn = db.scalar(select(ChatTurn))
+        assert turn.status == "failed"
+        assert turn.answer is None

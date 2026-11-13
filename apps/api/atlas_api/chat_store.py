@@ -33,8 +33,14 @@ def owned(
     *,
     lock: bool = False,
 ) -> Conversation:
-    user, _ = authenticate(db, request)
+    user, _ = authenticate(db, request, lock=lock)
     accessible(db, user, workspace_id)
+    if lock and db.scalar(
+        select(Membership.user_id).where(
+            Membership.workspace_id == workspace_id, Membership.user_id == user.id,
+        ).with_for_update(read=True)
+    ) is None:
+        raise HTTPException(404, "Workspace not found.")
     statement = select(Conversation).where(
         Conversation.id == conversation_id,
         Conversation.workspace_id == workspace_id,

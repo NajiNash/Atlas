@@ -97,7 +97,7 @@ Terminal 1, from the root (this makes the root `.env` available to the API):
 ```powershell
 $env:PYTHONPATH = "$PWD/apps/api"
 & .\apps\api\.venv\Scripts\alembic.exe -c apps/api/alembic.ini upgrade head
-& .\apps\api\.venv\Scripts\python.exe -m uvicorn atlas_api.main:app --reload --port 8000
+& .\apps\api\.venv\Scripts\python.exe -m uvicorn atlas_api.main:app --reload --port 8000 --no-proxy-headers
 ```
 
 Terminal 2:
@@ -193,3 +193,6 @@ docker compose up -d worker
 The optional M09 Compose overlay provides an Atlas Grafana dashboard, metrics,
 traces, and correlated JSON logs. See the [M09 observability guide](docs/m09-observability.md)
 for startup and a worked debugging example.
+
+Application trust boundaries and worker recovery are documented in
+[M10 hardening](docs/m10-hardening.md).

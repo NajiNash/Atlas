@@ -7,4 +7,4 @@ COPY --chown=atlas:atlas apps/api/ ./
 RUN pip install --no-cache-dir --no-deps . && mkdir -p /data/sources && chown atlas:atlas /app /data/sources && chmod 700 /data/sources
 USER atlas
 EXPOSE 8000
-CMD ["uvicorn", "atlas_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "atlas_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

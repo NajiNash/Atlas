@@ -436,3 +436,65 @@ def test_workspace_and_processing_capacity(context):
     assert client.get(source_url(another, second_id)).json()["status"] == "ready"
     settings.max_workspace_sources = 1
     assert upload(client, workspace, pdf_bytes("Total limit")).status_code == 409
+
+def test_partial_multipart_never_publishes_and_closes_spool(context, monkeypatch):
+    from tempfile import SpooledTemporaryFile
+
+    client, _, settings, _, workspace = context
+    files = []
+
+    def spool(**options):
+        file = SpooledTemporaryFile(**options)
+        files.append(file)
+        return file
+
+    monkeypatch.setattr("starlette.formparsers.SpooledTemporaryFile", spool)
+    headers = {**HEADERS, "Content-Type": "multipart/form-data; boundary=atlas-test"}
+    opening = (
+        b'--atlas-test\r\nContent-Disposition: form-data; name="file"; filename="ok.pdf"'
+        b"\r\n\r\n"
+    )
+    pdf = pdf_bytes("A valid PDF with an incomplete multipart envelope.")
+    path = source_url(workspace) + "/upload"
+    # A new boundary with no following part headers used to accept this form.
+    rejected = client.post(path, headers=headers, content=opening + pdf + b"\r\n--atlas-test\r\n")
+    assert rejected.status_code == 400
+    assert files and all(file.closed for file in files)
+    assert not list(settings.source_storage.glob("*.pdf"))
+
+    import asyncio
+
+    from fastapi import HTTPException, Request
+
+    from atlas_api.source_routes import read_upload
+
+    blocks = iter([opening + b"%PDF-1.7\n", b"x" * (1024 * 1024)])
+
+    async def receive():
+        return {"type": "http.request", "body": next(blocks), "more_body": True}
+
+    request = Request(
+        {"type": "http", "headers": [(b"content-type", headers["Content-Type"].encode())]},
+        receive,
+    )
+    with pytest.raises(HTTPException) as failure:
+        asyncio.run(read_upload(request, 1024))
+    assert failure.value.status_code == 413
+    assert len(files) == 2 and all(file.closed for file in files)
+    assert upload(client, workspace, pdf, "../ok.pdf").status_code == 202
+
+@pytest.mark.parametrize("origin", [None, "null", "http://localhost.example:3000",
+                                    "http://localhost:3001"])
+def test_json_and_multipart_reject_foreign_origins(context, origin):
+    client, _, settings, _, workspace = context
+    headers = {"X-Atlas-CSRF": "1"}
+    if origin is not None:
+        headers["Origin"] = origin
+    base = source_url(workspace)
+    pdf = pdf_bytes("Legitimate PDF payload.")
+    url = {"url": "https://example.org/document"}
+    assert client.post(base + "/url", headers=headers, json=url).status_code == 403
+    assert upload(client, workspace, pdf, headers=headers).status_code == 403
+    assert not list(settings.source_storage.glob("*.pdf"))
+    assert client.post(base + "/url", headers=HEADERS, json=url).status_code == 202
+    assert upload(client, workspace, pdf).status_code == 202

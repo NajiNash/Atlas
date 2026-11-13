@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -304,3 +306,30 @@ def test_rejects_a_quote_outside_the_supplied_excerpt():
     with pytest.raises(GenerationError, match="invalid_citations"):
         validate_report(json.dumps({"outcome": "grounded", "answer": [claim],
                                     "findings": [claim], "gaps": []}), [evidence])
+
+def test_concurrent_claim_has_one_winner_and_cancel_is_durable(research):
+    client, engine, base, selected, _ = research
+    provider = Provider()
+    run = start(client, base, selected)
+    barrier = Barrier(2, timeout=10)
+
+    def compete():
+        barrier.wait()
+        return claim_next(engine, provider.identity())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: compete(), range(2)))
+    assert results.count(run) == 1 and results.count(None) == 1
+    # Closing another browser's connection cannot affect the durable worker claim.
+    with TestClient(client.app) as observer:
+        observer.cookies.update(client.cookies)
+        assert observer.get(f"{base}/{run}").json()["status"] == "planning"
+    with Session(engine) as db:
+        assert db.get(ResearchLease, run) is not None
+    assert client.post(f"{base}/{run}/cancel", headers=HEADERS, json={}).status_code == 200
+    work(client, engine, run, provider)
+    with Session(engine) as db:
+        assert db.get(ResearchLease, run) is None
+        assert db.get(ResearchRun, run).report is None
+    following = start(client, base, selected)
+    assert claim_next(engine, provider.identity()) == following

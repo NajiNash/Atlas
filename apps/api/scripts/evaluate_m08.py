@@ -321,6 +321,8 @@ def real(args, dataset: dict, selected: set[str], report: dict) -> None:
                         "first_output_seconds",
                         "context_evidence",
                         "rerank_status",
+                        "stream_terminal",
+                        "stream_error",
                     ):
                         if key in observed:
                             result[key] = observed[key]

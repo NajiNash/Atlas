@@ -145,7 +145,8 @@
       "sources": [
         "rfc"
       ],
-      "strategy": "hybrid"
+      "strategy": "hybrid",
+      "facts": ["etag-validator"]
     },
     {
       "id": "selected-sources",

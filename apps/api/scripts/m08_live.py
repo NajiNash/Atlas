@@ -264,6 +264,7 @@ class Live:
         body["conversation_id"] = conversation["id"]
         first = None
         terminal = None
+        stream_error = None
         with self.client.stream("POST", self.base + "/chat/stream", json=body) as response:
             if not response.is_success:
                 raise EvaluationError(f"http_{response.status_code}")
@@ -275,6 +276,8 @@ class Live:
                     first = perf_counter() - start
                 if item["type"] in {"done", "error"}:
                     terminal = item["type"]
+                if item["type"] == "error":
+                    stream_error = item.get("code")
         history = self.request("GET", f"{self.base}/conversations/{conversation['id']}")
         turn = history["turns"][-1]
         with Session(self.engine) as db:
@@ -284,6 +287,8 @@ class Live:
             **turn,
             "strategy": trace.get("retrieval_strategy"),
             "trace": terminal == "done" and bool(trace.get("retrieval_strategy")),
+            "stream_terminal": terminal,
+            "stream_error": stream_error,
             "context_sources": sorted({key.split(":")[0] for key in contexts}),
             "context_evidence": contexts,
             "rerank_status": trace.get("rerank_status"),

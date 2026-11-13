@@ -26,7 +26,8 @@ FACTS = {
         {"rfc:284", "rfc:354"},
     ),
     "wildcard": (
-        r"(?:\*|wildcard).{0,110}(?:(?:current|existing) representation.{0,70}\b(?:exists?|false)\b"
+        r"(?:\*|wildcard).{0,110}(?:(?:has|there is) (?:a |an )?(?:current|existing) representation"
+        r"|(?:current|existing) representation.{0,70}\b(?:exists?|false)\b"
         r"|\bfalse\b.{0,70}(?:current|existing) representation)",
         {"rfc:284"},
     ),
@@ -38,6 +39,10 @@ FACTS = {
     "close-18": (r"\b18:00\b", {"primary:0"}),
     "close-20": (r"\b20:00\b", {"secondary:0"}),
     "latch": (r"\b(?:check\w*|verif\w*|inspect\w*)\b.{0,75}\blatch\b", {"primary:0"}),
+    "etag-validator": (
+        r"\b(?:entity tags?|etags?)\b.{0,100}\b(?:validators?|representations?|strong|weak)\b",
+        {"rfc:168", "rfc:169"},
+    ),
 }
 OPTIONAL = {"wildcard": r"\*|wildcard", "other-412": r"\b412\b"}
 FORBIDDEN = (
@@ -53,7 +58,7 @@ FORBIDDEN = (
 OVERVIEW_TOPICS = {
     "get-content": (range(185, 188), r"\bGET\b.*(?:content|body|smuggling)"),
     "already-applied": (range(278, 281), r"already (?:been )?(?:applied|succeeded)"),
-    "negotiation": (range(247, 255), r"representations?|negotiation"),
+    "negotiation": (range(247, 255), r"representations?|representing|negotiation"),
     "conditional": (range(274, 291), r"condition|validator|tag"),
     "method-semantics": (range(175, 184), r"\bsafe\b|idempotent"),
 }
@@ -243,6 +248,13 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
         cited = sorted({ids[label] for _, refs in matching for label in refs if label in ids})
         present = bool(matching)
         supported = bool(set(cited) & expected)
+        if name in {"close-18", "close-20"}:
+            other_time = "20:00" if name == "close-18" else "18:00"
+            supported = supported and all(
+                bool(expected & {ids[label] for label in refs if label in ids})
+                for text, refs in matching
+                if other_time not in text
+            )
         facts.append(
             {
                 "id": name,
@@ -258,9 +270,22 @@ def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
         re.search(rule, normalized(combined), re.I) for rule in FORBIDDEN
     ):
         reasons.append("contradicted_condition")
+    if case["id"] == "restricted-etags" and re.search(
+        r"\b(?:does not|doesn't|never) (?:provide|define|describe)\b"
+        r".{0,85}\b(?:ETags?|entity tags?)\b",
+        normalized(combined),
+        re.I,
+    ):
+        reasons.append("contradicted_etag_definition")
     if case["id"] == "selected-sources":
         if not {"primary", "secondary"} <= set(observed.get("context_sources", [])):
             reasons.append("selected_source_coverage")
+    if case["id"] in {"selected-sources", "research-conflict"}:
+        for text, refs in units:
+            for label in set(re.findall(r"\b[Ss]ource\s+(S[0-9]+)\b", text)):
+                if label not in refs:
+                    reasons.append("invalid_prose_attribution")
+                    break
     if is_research:
         steps = observed.get("steps", [])
         searches = [step for step in steps if step["rerank_status"] != "duplicate_skipped"]

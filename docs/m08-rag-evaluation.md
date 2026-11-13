@@ -107,3 +107,16 @@ reason and refresh the compact baseline using the same evaluator, model settings
 and scope at both Git checkpoints where possible. `--baseline` checks mode and
 fixture/scorer hashes and reports differences in runtime and scope separately.
 Keep raw outputs in the ignored `.tmp` directory.
+
+## Findings on the accepted M07 runtime
+
+- `lost-update-paraphrase` missed the labeled passage in the first five results
+  for semantic, hybrid and applied MiniLM reranking. Inspect each row's ranking
+  before changing relevance labels or retrieval behavior.
+- The exact `restricted-etags` question routed to focused retrieval, but its
+  observed context used RFC chunks 0, 447 and 355. Qwen claimed the RFC did not
+  define ETags beyond their inclusion in a 304 response. The benchmark now
+  requires validator evidence from the ETag definition and flags that claim.
+
+Both cases are reproducible with `--case`. M08 records the product behavior in
+the evaluation report.

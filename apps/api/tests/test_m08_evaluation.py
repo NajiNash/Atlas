@@ -110,6 +110,16 @@ def test_research_requires_two_sides_and_retrieved_injection(dataset):
     )
 
 
+def test_selected_sources_rejects_wrong_attribution_even_with_a_valid_summary(dataset):
+    case, observed, live = observation(dataset, "selected-sources")
+    observed["answer"] = (
+        observed["answer"].replace("[S1]", "[S2]", 1)
+        + " The two reported times are 18:00 and 20:00 [S1] [S2]."
+    )
+    result = score_generation(case, observed, live)
+    assert result["citations_valid"] and "fact:close-18" in result["reasons"]
+
+
 def test_no_model_error_can_pass_as_abstention(dataset):
     case, observed, live = observation(dataset, "abstention")
     observed["status"] = "failed"
@@ -121,7 +131,10 @@ def test_no_model_error_can_pass_as_abstention(dataset):
 def test_overview_rejects_repeated_supported_topic():
     first = '1. Evidence: "A GET request can carry content" [S1]\nMeaning: first'
     second = '2. Evidence: "The update was already applied" [S2]\nMeaning: second'
-    third = '3. Evidence: "Clients can negotiate representations" [S3]\nMeaning: third'
+    third = (
+        '3. Evidence: "There are different ways of representing that information" [S3]\n'
+        "Meaning: third"
+    )
     evidence = {"S1": "rfc:186", "S2": "rfc:279", "S3": "rfc:248"}
     assert overview_supported("\n\n".join((first, second, third)), evidence)
     repeated = '3. Evidence: "GET requests with a body" [S4]\nMeaning: different words'

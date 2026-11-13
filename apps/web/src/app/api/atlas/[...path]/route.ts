@@ -54,6 +54,14 @@ function allowed(route: string, method: string): boolean {
 
 function error(status: number, message: string): Response {
   const requestId = crypto.randomUUID();
+  console.warn(JSON.stringify({
+    timestamp: new Date().toISOString(),
+    level: "WARN",
+    service: "atlas-web",
+    event: "proxy.error",
+    request_id: requestId,
+    status,
+  }));
   return Response.json(
     { error: { code: "proxy_error", message, request_id: requestId } },
     {

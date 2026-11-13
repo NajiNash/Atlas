@@ -109,3 +109,12 @@ scoring, and controlled Atlas behavior. The real runner creates a fresh workspac
 in an identity-checked disposable stack, calls the existing retrieval, chat, and
 Research Runs paths, and maps live citations back to the fixture manifest. The
 report preserves ranked evidence and per-case failures for both modes.
+
+## M09 local telemetry
+
+Atlas records application-level OpenTelemetry metrics and spans at HTTP, worker,
+retrieval, generation and Research Runs boundaries. The optional Compose overlay
+routes these signals through a local Collector to Prometheus and Tempo, with
+Grafana provisioned for both. Durable source and run IDs bridge request and worker
+logs across restarts. [M09 observability](m09-observability.md) describes the
+privacy boundary and timing semantics.

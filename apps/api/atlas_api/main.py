@@ -1,6 +1,6 @@
-import logging
 from contextlib import asynccontextmanager
 from threading import BoundedSemaphore
+from time import monotonic
 from uuid import uuid4
 
 import anyio
@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from atlas_api.chat_routes import router as chat_router
 from atlas_api.config import Settings, get_settings
@@ -25,8 +26,71 @@ from atlas_api.routes import router
 from atlas_api.search_routes import router as search_router
 from atlas_api.source_routes import UPLOAD_PATH
 from atlas_api.source_routes import router as source_router
+from atlas_api.telemetry import (
+    configure_logs,
+    count,
+    duration,
+    emit,
+    http_request,
+    http_response,
+    start_export,
+    stop_export,
+)
 
-logger = logging.getLogger("atlas.api")
+
+class ObserveHTTP:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = str(uuid4())
+        state = scope.setdefault("state", {})
+        state["request_id"] = request_id
+        started = monotonic()
+        with http_request(request_id) as span:
+            chat_started = None
+            finished = disconnected = False
+
+            async def observe_receive() -> Message:
+                nonlocal disconnected
+                message = await receive()
+                if message["type"] == "http.disconnect" and not finished:
+                    disconnected = True
+                return message
+
+            async def observe_send(message: Message) -> None:
+                nonlocal chat_started, finished
+                await send(message)
+                if message["type"] == "http.response.start":
+                    if state.get("chat_turn_id") and message["status"] == 200:
+                        chat_started = monotonic()
+                        emit("chat.response_start", operation_id=state["chat_turn_id"])
+                    route = getattr(scope.get("route"), "path", None) or "unmatched"
+                    http_response(span, scope["method"], route, message["status"],
+                                  monotonic() - started)
+
+                elif message["type"] == "http.response.body" and not message.get("more_body"):
+                    finished = True
+
+            try:
+                await self.app(scope, observe_receive, observe_send)
+            except OSError:
+                disconnected = True
+                raise
+            finally:
+                if chat_started is not None:
+                    outcome = state.get("chat_outcome", "cancelled")
+                    if disconnected or outcome == "disconnected":
+                        outcome = "disconnected"
+                    elif not finished and outcome == "success":
+                        outcome = "cancelled"
+                    count("atlas_chat_streams", outcome=outcome)
+                    duration("atlas_chat_stream_duration", monotonic() - chat_started,
+                             outcome=outcome)
+                    emit("chat.stream_end", operation_id=state["chat_turn_id"], outcome=outcome)
 
 
 class Health(BaseModel):
@@ -55,12 +119,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
-        delivery.connection.close()
-        await llm.client.aclose()
-        engine.dispose()
+        start_export()
+        try:
+            yield
+        finally:
+            delivery.connection.close()
+            await llm.client.aclose()
+            engine.dispose()
+            stop_export()
 
-    app = FastAPI(title="Atlas API", version="0.6.0", lifespan=lifespan)
+    app = FastAPI(
+        title="Atlas API", version="0.6.0", lifespan=lifespan,
+        telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
+    )
     app.state.engine = engine
     app.state.settings = settings
     app.state.source_queue = delivery
@@ -85,7 +156,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def request_id(request: Request, call_next):
-        request.state.request_id = str(uuid4())
         try:
             upload = request.method == "POST" and UPLOAD_PATH.fullmatch(request.url.path)
             media_type = "multipart/form-data" if upload else "application/json"
@@ -98,7 +168,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             else:
                 response = await call_next(request)
         except Exception:
-            logger.error("Unhandled request error: %s", request.state.request_id)
+            emit("http.unhandled_error", outcome="failure")
             response = error_response(
                 500, "internal_error", "An unexpected error occurred", request
             )
@@ -128,11 +198,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with app.state.engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
         except SQLAlchemyError:
-            logger.warning("Database readiness failed: %s", request.state.request_id)
+            emit("database.readiness", outcome="failure")
             return error_response(503, "database_unavailable", "Database is not ready", request)
         return Readiness(status="ready", database="connected")
 
+    app.add_middleware(ObserveHTTP)
     return app
 
 
+configure_logs("atlas-api")
 app = create_app()

@@ -2,12 +2,14 @@
 
 import json
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Protocol
 
 import httpx
 
 from atlas_api.config import Settings
+from atlas_api.telemetry import operation, provider_tokens
 
 QWEN_DIGEST = "sha256:d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04"
 MAX_ANSWER_CHARS = 10000
@@ -109,6 +111,22 @@ class HTTPProvider:
             raise GenerationError() from exc
 
     async def stream(
+        self,
+        messages: list[dict[str, str]],
+        result: Generation,
+        *,
+        schema: dict | None = None,
+        output_tokens: int | None = None,
+    ) -> AsyncIterator[str]:
+        with operation("model_generation"):
+            async with aclosing(self._stream(
+                messages, result, schema=schema, output_tokens=output_tokens,
+            )) as upstream:
+                async for delta in upstream:
+                    yield delta
+            provider_tokens(result.usage, self.settings.llm_provider)
+
+    async def _stream(
         self,
         messages: list[dict[str, str]],
         result: Generation,

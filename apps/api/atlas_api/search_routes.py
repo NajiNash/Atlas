@@ -18,6 +18,7 @@ from atlas_api.retrieval import Passage, SearchResults, rank_passages  # noqa: F
 from atlas_api.routes import Database, accessible
 from atlas_api.security import authenticate
 from atlas_api.source_routes import authorize, find_source
+from atlas_api.telemetry import emit, operation
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["Semantic search"])
 
@@ -80,7 +81,9 @@ def search_sync(workspace_id: UUID, body: SearchInput, request: Request, respons
         provider = request.app.state.embedding_provider
         if provider.profile.fingerprint != PROFILE_ID:
             raise InferenceUnavailable
-        vector = provider.encode_query(body.query)
+        with operation("query_embedding"):
+            with operation("query_embedding"):
+                vector = provider.encode_query(body.query)
     except QueryTooLong as exc:
         raise HTTPException(
             422, "This query is too long for the model. Shorten it and try again."
@@ -118,5 +121,7 @@ def reindex(workspace_id: UUID, source_id: UUID, request: Request, db: Database)
         raise HTTPException(409, "Only extracted sources can be indexed.")
     if not request.app.state.settings.embedding_url:
         raise HTTPException(503, "Indexing is temporarily unavailable.")
-    reset_index(db, source)
+    index = reset_index(db, source)
+    generation = index.generation
     db.commit()
+    emit("indexing.requested", operation_id=source_id, generation=generation)

@@ -187,3 +187,9 @@ $env:ATLAS_INGESTION_E2E = "1"
 npm run test:e2e
 docker compose up -d worker
 ```
+
+## Local observability
+
+The optional M09 Compose overlay provides an Atlas Grafana dashboard, metrics,
+traces, and correlated JSON logs. See the [M09 observability guide](docs/m09-observability.md)
+for startup and a worked debugging example.

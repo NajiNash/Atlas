@@ -22,15 +22,29 @@ from atlas_api.research_models import (
 )
 from atlas_api.retrieval import Passage
 from atlas_api.source_models import SourceChunk
+from atlas_api.telemetry import count, duration, emit
 
 
 def transition(run: ResearchRun, status: str, outcome: str | None = None) -> None:
     timestamp = now()
+    previous = run.status
     run.status = status
     run.outcome = outcome
     run.stages = [*run.stages, {"status": status, "at": timestamp.isoformat()}]
     if status not in ACTIVE_STATUSES:
         run.finished_at = timestamp
+        terminal = terminal_outcome(status, outcome)
+        count("atlas_research_runs", outcome=terminal)
+        emit("research.terminal", operation_id=run.id, outcome=terminal)
+    if previous == "queued" and status == "planning":
+        duration("atlas_queue_wait", (timestamp - run.created_at).total_seconds(), job="research")
+        emit("research.claimed", operation_id=run.id)
+
+
+def terminal_outcome(status: str, outcome: str | None) -> str:
+    if outcome in {"queue_expired", "interrupted", "deadline"}:
+        return "expired" if outcome != "interrupted" else "interrupted"
+    return status
 
 
 def claim_next(engine: Engine, model_identity: dict) -> UUID | None:
@@ -121,9 +135,10 @@ def finish(
                    "insufficient_evidence" if insufficient else "grounded")
 
 
-def release(engine: Engine, run_id: UUID, error: str | None) -> None:
+def release(engine: Engine, run_id: UUID, error: str | None) -> str:
     with Session(engine) as db, db.begin():
         run = db.get(ResearchRun, run_id, with_for_update=True)
         if run is not None and run.status in ACTIVE_STAGES:
             transition(run, "failed", error or "interrupted")
         db.execute(delete(ResearchLease).where(ResearchLease.run_id == run_id))
+        return terminal_outcome(run.status, run.outcome) if run else "removed"

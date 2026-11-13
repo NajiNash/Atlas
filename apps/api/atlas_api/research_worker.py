@@ -11,11 +11,13 @@ from atlas_api.llm_provider import HTTPProvider
 from atlas_api.rerank_provider import HttpReranker, ThreadReranker
 from atlas_api.research_store import claim_next
 from atlas_api.research_workflow import process_run
+from atlas_api.telemetry import configure_logs, start_export, stop_export
 
 logger = logging.getLogger("atlas.research")
 
 
 async def work() -> None:
+    start_export()
     settings = get_settings()
     engine = make_engine(settings)
     llm = HTTPProvider(settings)
@@ -33,8 +35,9 @@ async def work() -> None:
     finally:
         await llm.client.aclose()
         engine.dispose()
+        stop_export()
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.WARNING)
+    configure_logs("atlas-research-worker")
     anyio.run(work)

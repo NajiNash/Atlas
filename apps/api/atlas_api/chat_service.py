@@ -42,6 +42,7 @@ from atlas_api.rag_context import (
 )
 from atlas_api.retrieval import Passage
 from atlas_api.source_models import Source, SourceChunk
+from atlas_api.telemetry import duration, emit, operation
 
 SAFE_ERRORS = {
     "model_unavailable": "The language model is temporarily unavailable. Try again shortly.",
@@ -148,7 +149,9 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
         return Prepared([], [], False, total - complete, "sources_indexing")
     overview = is_overview(body.question, source_titles or ())
     try:
-        vector = request.app.state.embedding_provider.encode_query(query)
+        with operation("query_embedding"):
+            with operation("query_embedding"):
+                vector = request.app.state.embedding_provider.encode_query(query)
     except QueryTooLong as exc:
         raise GenerationError("context_limit") from exc
     except InferenceUnavailable as exc:
@@ -344,11 +347,20 @@ def publish(
 async def events(
     request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
 ) -> AsyncIterator[str]:
+    started = monotonic()
+    request.state.chat_outcome = "cancelled"
+    first_output = False
     sequence = 0
     completed = False
 
     def event(kind: str, **data) -> str:
-        nonlocal sequence
+        nonlocal sequence, first_output
+        if kind == "delta" and not first_output and data["text"].strip():
+            first_output = True
+            duration("atlas_chat_first_output", monotonic() - started)
+            emit("chat.first_output", operation_id=turn_id)
+        if kind in {"done", "error"}:
+            request.state.chat_outcome = "success" if kind == "done" else "failure"
         sequence += 1
         payload = {"version": 1, "sequence": sequence, "type": kind, **data}
         return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
@@ -381,6 +393,7 @@ async def events(
                     ) as upstream:
                         async for _ in upstream:
                             if await request.is_disconnected():
+                                request.state.chat_outcome = "disconnected"
                                 return
                             if monotonic() - last_check >= 1:
                                 await anyio.to_thread.run_sync(
@@ -444,6 +457,7 @@ async def events(
                     ) as upstream:
                         async for _delta in upstream:
                             if await request.is_disconnected():
+                                request.state.chat_outcome = "disconnected"
                                 return
                             if monotonic() - last_check >= 1:
                                 await anyio.to_thread.run_sync(
@@ -495,6 +509,7 @@ async def events(
                 **{f"answer_{key}": value for key, value in result.usage.items()},
             }
             if await request.is_disconnected():
+                request.state.chat_outcome = "disconnected"
                 return
             references = await anyio.to_thread.run_sync(
                 publish,

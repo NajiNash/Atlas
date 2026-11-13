@@ -1,6 +1,5 @@
 """Redis delivery. PostgreSQL owns retries and all visible state."""
 
-import logging
 from uuid import UUID
 
 from redis import Redis
@@ -13,8 +12,8 @@ from rq.job import Job, JobStatus
 from rq.serializers import JSONSerializer
 
 from atlas_api.config import Settings
+from atlas_api.telemetry import count, emit
 
-logger = logging.getLogger("atlas.ingestion")
 QUEUE_NAME = "atlas-ingestion"
 DELIVERY_TTL = 90
 
@@ -47,9 +46,11 @@ def enqueue(delivery: Queue, settings: Settings, source_id: UUID, generation: in
             failure_ttl=DELIVERY_TTL,
         )
     except DuplicateJobError:
-        pass
+        count("atlas_job_events", job="ingestion", outcome="duplicate_delivery")
     except RedisError:
-        logger.warning("source_delivery_unavailable source=%s", source_id)
+        count("atlas_job_events", job="ingestion", outcome="delivery_unavailable")
+        emit("ingestion.delivery", operation_id=source_id, generation=generation,
+             outcome="failure", category="redis_unavailable")
         return False
     return True
 

@@ -18,6 +18,7 @@ from atlas_api.research_store import transition
 from atlas_api.routes import Database, accessible
 from atlas_api.security import authenticate
 from atlas_api.source_models import Source, SourceChunk
+from atlas_api.telemetry import emit
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/research-runs", tags=["Research runs"])
 
@@ -90,6 +91,7 @@ def start_run(workspace_id: UUID, body: RunInput, request: Request, db: Database
     db.flush()
     response = summary(run)
     db.commit()
+    emit("research.accepted", operation_id=run.id)
     return response
 
 

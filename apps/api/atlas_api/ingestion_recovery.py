@@ -22,6 +22,7 @@ from atlas_api.ingestion_queue import cancel, enqueue, queue
 from atlas_api.models import now
 from atlas_api.source_models import Source, SourceCleanup
 from atlas_api.source_storage import delete_files, storage_lock
+from atlas_api.telemetry import configure_logs, count, emit, start_export, stop_export
 
 logger = logging.getLogger("atlas.ingestion")
 MANAGED_FILE = re.compile(r"([0-9a-f]{32})\.(?:pdf|part)")
@@ -37,6 +38,7 @@ def reconcile(engine: Engine, settings: Settings, delivery: Queue) -> None:
             .with_for_update(skip_locked=True)
         )
         for source in expired:
+            generation = source.generation
             fail(
                 source,
                 settings,
@@ -46,6 +48,10 @@ def reconcile(engine: Engine, settings: Settings, delivery: Queue) -> None:
                     transient=True,
                 ),
             )
+            outcome = "retry" if source.status == "queued" else "failure"
+            count("atlas_job_events", job="ingestion", outcome=f"recovered_{outcome}")
+            emit("ingestion.recovered", operation_id=source.id, generation=generation,
+                 outcome=outcome)
 
     with Session(engine) as db, db.begin():
         receipts = db.scalars(
@@ -103,7 +109,8 @@ def sweep_orphans(engine: Engine, settings: Settings) -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    configure_logs("atlas-recovery")
+    start_export()
     settings = get_settings()
     engine = make_engine(settings)
     delivery = queue(settings)
@@ -136,6 +143,7 @@ def main() -> None:
         if indexing is not None:
             indexing.connection.close()
         engine.dispose()
+        stop_export()
 
 
 if __name__ == "__main__":

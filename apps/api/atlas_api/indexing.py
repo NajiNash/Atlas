@@ -1,6 +1,5 @@
 """PostgreSQL checkpoints and fenced, bounded RQ indexing deliveries."""
 
-import logging
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from uuid import UUID
@@ -25,8 +24,16 @@ from atlas_api.embedding_provider import (
 from atlas_api.ingestion_queue import DELIVERY_TTL, queue
 from atlas_api.models import now
 from atlas_api.source_models import Source, SourceChunk
+from atlas_api.telemetry import (
+    Operation,
+    count,
+    duration,
+    emit,
+    operation,
+    start_export,
+    stop_export,
+)
 
-logger = logging.getLogger("atlas.indexing")
 QUEUE_NAME = "atlas-indexing"
 PROFILE_ID = ACTIVE_PROFILE.fingerprint
 RECONCILE_BATCH = 32
@@ -37,6 +44,8 @@ class Claim:
     source_id: UUID
     generation: int
     offset: int
+    attempt: int
+    queue_seconds: float
     chunks: list[tuple[UUID, str]]
 
 
@@ -63,9 +72,11 @@ def enqueue(delivery: Queue, source_id: UUID, generation: int) -> bool:
             failure_ttl=DELIVERY_TTL,
         )
     except DuplicateJobError:
-        pass
+        count("atlas_job_events", job="indexing", outcome="duplicate_delivery")
     except RedisError:
-        logger.warning("index_delivery_unavailable")
+        count("atlas_job_events", job="indexing", outcome="delivery_unavailable")
+        emit("indexing.delivery", operation_id=source_id, generation=generation,
+             outcome="failure", category="redis_unavailable")
         return False
     return True
 
@@ -113,7 +124,12 @@ def reconcile(engine: Engine, delivery: Queue) -> None:
             .with_for_update(skip_locked=True)
         )
         for index in expired:
+            generation = index.generation
             fail(index, "worker_interrupted")
+            outcome = "retry" if index.status == "pending" else "failure"
+            count("atlas_job_events", job="indexing", outcome=f"recovered_{outcome}")
+            emit("indexing.recovered", operation_id=index.source_id, generation=generation,
+                 outcome=outcome)
 
     with Session(engine) as db:
         due = db.execute(
@@ -161,10 +177,16 @@ def claim(engine: Engine, source_id: UUID, generation: int) -> Claim | None:
             .tuples()
             .all()
         )
-        return Claim(source_id, generation, index.indexed_chunks, list(chunks))
+        return Claim(
+            source_id, generation, index.indexed_chunks, index.attempts,
+            (timestamp - index.available_at).total_seconds(), list(chunks),
+        )
 
 
-def finish(engine: Engine, job: Claim, vectors: list[list[float]] | None) -> int | None:
+def finish(engine: Engine, job: Claim, vectors: list[list[float]] | None,
+           *, measurement: Operation | None = None) -> int | None:
+    if measurement is not None:
+        measurement.outcome = "superseded"
     with Session(engine) as db, db.begin():
         source = db.get(Source, job.source_id, with_for_update=True)
         if not source or source.status != "ready":
@@ -182,9 +204,13 @@ def finish(engine: Engine, job: Claim, vectors: list[list[float]] | None) -> int
             return None
         if vectors is None:
             fail(index, "inference_unavailable")
+            if measurement is not None:
+                measurement.outcome = "retry" if index.status == "pending" else "failure"
             return None
         if not job.chunks and index.indexed_chunks != source.chunk_count:
             fail(index, "index_data_unavailable")
+            if measurement is not None:
+                measurement.outcome = "retry" if index.status == "pending" else "failure"
             return None
         if job.chunks:
             db.execute(
@@ -194,6 +220,8 @@ def finish(engine: Engine, job: Claim, vectors: list[list[float]] | None) -> int
                     for (chunk_id, _), vector in zip(job.chunks, vectors, strict=True)
                 ],
             )
+        if measurement is not None:
+            measurement.outcome = "success"
         index.indexed_chunks += len(job.chunks)
         index.lease_until = None
         index.attempts = 0
@@ -213,15 +241,23 @@ def process(
 ) -> int | None:
     job = claim(engine, source_id, generation)
     if not job:
+        count("atlas_job_events", job="indexing", outcome="unclaimed")
         return None
-    try:
-        if provider.profile.fingerprint != PROFILE_ID:
-            raise InferenceUnavailable
-        texts = [chunk_text for _, chunk_text in job.chunks]
-        vectors = provider.encode_documents(texts) if texts else []
-    except InferenceUnavailable:
-        vectors = None
-    return finish(engine, job, vectors)
+    with operation("indexing_execute", operation_id=source_id, generation=generation) as work:
+        duration("atlas_queue_wait", job.queue_seconds, job="indexing")
+        emit("indexing.claimed", operation_id=source_id, generation=generation, attempt=job.attempt)
+        try:
+            if provider.profile.fingerprint != PROFILE_ID:
+                raise InferenceUnavailable
+            texts = [chunk_text for _, chunk_text in job.chunks]
+            if texts:
+                with operation("document_embedding"):
+                    vectors = provider.encode_documents(texts)
+            else:
+                vectors = []
+        except InferenceUnavailable:
+            vectors = None
+        return finish(engine, job, vectors, measurement=work)
 
 
 def reset_index(db: Session, source: Source) -> SourceIndex:
@@ -252,6 +288,7 @@ def reset_index(db: Session, source: Source) -> SourceIndex:
 def run_job(source_id: str, profile_id: str, generation: int) -> None:
     if profile_id != PROFILE_ID:
         return
+    start_export(forked_job=True)
     settings = get_settings()
     engine = make_engine(settings)
     try:
@@ -265,6 +302,8 @@ def run_job(source_id: str, profile_id: str, generation: int) -> None:
             finally:
                 delivery.connection.close()
     except Exception:
-        logger.error("index_attempt_interrupted source=%s", source_id)
+        emit("indexing.interrupted", operation_id=UUID(source_id), generation=generation,
+             outcome="failure")
     finally:
         engine.dispose()
+        stop_export()

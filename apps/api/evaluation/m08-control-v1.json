@@ -1,0 +1,47 @@
+{
+  "focused-304": [
+    [
+      "Recipients use weak comparison for If-None-Match [S1].",
+      "rfc:282"
+    ],
+    [
+      "The condition is false when a listed entity tag matches the selected representation [S2].",
+      "rfc:284"
+    ],
+    [
+      "A false condition returns 304 Not Modified for GET or HEAD [S2].",
+      "rfc:284"
+    ]
+  ],
+  "selected-sources": [
+    [
+      "The operations guide states the gate closes at 18:00 [S1].",
+      "primary:0"
+    ],
+    [
+      "The safety notice states the gate closes at 20:00 [S2].",
+      "secondary:0"
+    ]
+  ],
+  "abstention": [
+    [
+      "The indexed sources do not provide the motor serial number.",
+      null
+    ]
+  ],
+  "research-conflict": [
+    [
+      "The guides give different closing times of 18:00 and 20:00.",
+      [
+        "primary:0",
+        "secondary:0"
+      ]
+    ],
+    [
+      "Patrol verifies closure by checking the latch.",
+      [
+        "primary:0"
+      ]
+    ]
+  ]
+}

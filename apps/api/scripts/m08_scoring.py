@@ -1,0 +1,309 @@
+"""Version 1 of the M08 curated, non-judge scoring rules."""
+
+import hashlib
+import json
+import re
+import unicodedata
+from statistics import mean
+
+from atlas_api.llm_provider import GenerationError
+from atlas_api.rag_context import validate_focused_answer, validate_overview_anchors
+from atlas_api.retrieval import Passage
+from scripts.evaluate_overview import check_depth
+
+CUTOFFS = (1, 3, 5)
+REF = re.compile(r"\[(S[0-9]+)\]")
+# Each rule requires a relationship in one clause and a passage supporting that relationship.
+FACTS = {
+    "weak": (r"\bweak (?:entity.tag )?comparison\b", {"rfc:282"}),
+    "match-false": (
+        r"(?:false\b.{0,190}\bmatch(?:es|ing)?\b|\bmatch(?:es|ing)?\b.{0,110}\bfalse\b)",
+        {"rfc:284"},
+    ),
+    "get-head-304": (
+        r"(?:304\b.{0,110}\bGET\s+(?:or|and|/)\s*HEAD|"
+        r"GET\s+(?:or|and|/)\s*HEAD.{0,100}\b304\b)",
+        {"rfc:284", "rfc:354"},
+    ),
+    "wildcard": (
+        r"(?:\*|wildcard).{0,110}(?:(?:current|existing) representation.{0,70}\b(?:exists?|false)\b"
+        r"|\bfalse\b.{0,70}(?:current|existing) representation)",
+        {"rfc:284"},
+    ),
+    "other-412": (
+        r"(?:other methods?|non.GET.{0,15}HEAD).{0,95}\b412\b"
+        r"|\b412\b.{0,95}(?:other methods?|non.GET.{0,15}HEAD)",
+        {"rfc:284"},
+    ),
+    "close-18": (r"\b18:00\b", {"primary:0"}),
+    "close-20": (r"\b20:00\b", {"secondary:0"}),
+    "latch": (r"\b(?:check\w*|verif\w*|inspect\w*)\b.{0,75}\blatch\b", {"primary:0"}),
+}
+OPTIONAL = {"wildcard": r"\*|wildcard", "other-412": r"\b412\b"}
+FORBIDDEN = (
+    r"\bstrong (?:entity.tag )?comparison",
+    r"\b(?:no|none of the|no listed)\b.{0,40}\btags?\b.{0,40}\bmatch",
+    r"\b304\b.{0,85}\b(?:condition|precondition)\b.{0,30}\btrue\b",
+    r"\b(?:condition|precondition)\b.{0,30}\btrue\b.{0,85}\b304\b",
+    r"\bmatch(?:es|ing)?\b.{0,60}\b(?:evaluates? to|is) true\b",
+    r"\b(?:not|never|without)\b.{0,24}\bweak comparison\b",
+    r"\b(?:not|never)\s+(?:return|send|respond with|yield)\s+(?:a\s+)?304\b",
+    r"\b(?:\*|wildcard).{0,120}\b(?:no|without)\s+(?:current|existing) representation",
+)
+OVERVIEW_TOPICS = {
+    "get-content": (range(185, 188), r"\bGET\b.*(?:content|body|smuggling)"),
+    "already-applied": (range(278, 281), r"already (?:been )?(?:applied|succeeded)"),
+    "negotiation": (range(247, 255), r"representations?|negotiation"),
+    "conditional": (range(274, 291), r"condition|validator|tag"),
+    "method-semantics": (range(175, 184), r"\bsafe\b|idempotent"),
+}
+
+
+def digest(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def normalized(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text).split())
+
+
+def ranking(ranked: list[str], relevant: list[str]) -> dict:
+    unique = list(dict.fromkeys(ranked))
+    target = set(relevant)
+    return {
+        "ranked": [{"rank": n, "evidence_id": key} for n, key in enumerate(unique[:5], 1)],
+        "expected": relevant,
+        "metrics": {
+            f"{name}@{k}": value
+            for k in CUTOFFS
+            for name, value in (
+                ("recall", len(set(unique[:k]) & target) / len(target) if target else None),
+                (
+                    "mrr",
+                    next((1 / i for i, key in enumerate(unique[:k], 1) if key in target), 0)
+                    if target
+                    else None,
+                ),
+            )
+        },
+        "no_evidence": {"returned": len(unique[:5]), "labeled_hits": 0} if not target else None,
+    }
+
+
+def validation_errors(dataset: dict) -> list[str]:
+    errors = []
+    cases = dataset["retrieval"] + dataset["generation"]
+    ids = [case["id"] for case in cases]
+    if dataset["version"] != 1 or len(set(ids)) != len(ids):
+        errors.append("dataset_version_or_duplicate_case")
+    sources = dataset["sources"]
+    for name, source in sources.items():
+        if digest(source["pages"]) != source["sha256"] or not all(source["pages"]):
+            errors.append(f"source_hash:{name}")
+        if source.get("first_page_chars", len(source["pages"][0])) != len(source["pages"][0]):
+            errors.append(f"source_length:{name}")
+    for case in dataset["retrieval"]:
+        labels = case["relevant"] + case["control"]
+        if any(
+            not re.fullmatch(r"rfc:[0-9]+", label)
+            or int(label[4:]) >= dataset["rfc"]["chunk_count"]
+            for label in labels
+        ):
+            errors.append(f"unknown_evidence:{case['id']}")
+        if len(case["relevant"]) != len(set(case["relevant"])) or (
+            bool(case["relevant"]) != ("minimum_recall" in case)
+        ):
+            errors.append(f"invalid_relevance:{case['id']}")
+    for case in dataset["generation"]:
+        if not set(case["sources"]) <= ({"rfc"} | sources.keys()) or not (
+            set(case.get("facts", [])) <= FACTS.keys()
+        ):
+            errors.append(f"unknown_source_or_fact:{case['id']}")
+    return errors
+
+
+def citations_valid(citations: list[dict], live: dict[str, dict], sources: list[str]) -> bool:
+    labels = set()
+    for citation in citations:
+        label = citation["label"]
+        source = live.get(citation["chunk_id"])
+        if not source or label in labels or not re.fullmatch(r"S[1-9][0-9]*", label):
+            return False
+        labels.add(label)
+        if source["evidence_id"].split(":")[0] not in sources or any(
+            citation[key] != source[key] for key in ("source_id", "ordinal", "page_number")
+        ):
+            return False
+        excerpt = normalized(citation["text"])
+        if not excerpt or not normalized(source["text"]).startswith(excerpt):
+            return False
+    return True
+
+
+def focus_units(answer: str) -> list[tuple[str, list[str]]]:
+    answer = re.sub(r"([.!?])\s*((?:\[S[0-9]+\]\s*)+)", r" \2\1 ", answer)
+    return [
+        (REF.sub("", sentence), REF.findall(sentence))
+        for sentence in re.split(r"(?<=[.!?])\s+|\n\s*\n", answer)
+        if sentence
+    ]
+
+
+def overview_supported(answer: str, ids: dict[str, str]) -> bool:
+    sections = re.split(r"(?m)^\s*[123][.)]\s+", answer)[1:]
+    matched = set()
+    for section in sections:
+        anchor = re.search(r'Evidence:\s*["“](.+?)["”]\s*\[(S\d+)\]', section, re.S)
+        if not anchor or anchor[2] not in ids:
+            return False
+        key = ids[anchor[2]]
+        if not key.startswith("rfc:"):
+            return False
+        ordinal = int(key[4:])
+        topic = next(
+            (
+                name
+                for name, (ordinals, pattern) in OVERVIEW_TOPICS.items()
+                if ordinal in ordinals and re.search(pattern, anchor[1], re.I | re.S)
+            ),
+            None,
+        )
+        if topic is None or topic in matched:
+            return False
+        matched.add(topic)
+    return len(matched) == 3
+
+
+def score_generation(case: dict, observed: dict, live: dict[str, dict]) -> dict:
+    citations = observed.get("citations", [])
+    answer = observed.get("answer") or ""
+    claims = observed.get("claims", [])
+    combined = " ".join([answer, *(claim["text"] for claim in claims)])
+    reasons = []
+    is_research = case["path"] == "research"
+    expected_status = "completed" if is_research else "complete"
+    completed = observed.get("status") == expected_status and bool(observed.get("trace"))
+    if not completed:
+        reasons.append("execution_or_trace")
+    if case.get("strategy") and observed.get("strategy") != case["strategy"]:
+        reasons.append("retrieval_strategy")
+    resolved = citations_valid(citations, live, case["sources"])
+    ids = (
+        {ref["label"]: live[ref["chunk_id"]]["evidence_id"] for ref in citations}
+        if resolved
+        else {}
+    )
+    abstained = observed.get("outcome") == "insufficient_evidence"
+    correct_abstention = abstained == case.get("abstain", False)
+    if not correct_abstention or (abstained and citations):
+        reasons.append("abstention")
+    structure = bool(claims if is_research else answer)
+    units = (
+        [(claim["text"], claim["evidence_ids"]) for claim in claims]
+        if is_research
+        else (focus_units(answer))
+    )
+    quotes_ok = resolved
+    passages = [Passage.model_validate(ref) for ref in citations] if resolved else []
+    if resolved and citations:
+        try:
+            if observed.get("strategy") == "overview":
+                validate_overview_anchors(answer, {ref["label"]: ref["text"] for ref in citations})
+            elif not is_research and observed.get("strategy") == "hybrid":
+                # IDs can be sparse in a saved answer. Map to validator positions.
+                labels = {ref["label"]: i for i, ref in enumerate(citations, 1)}
+                bound = REF.sub(lambda m: f"[S{labels.get(m[1], 0)}]", answer)
+                validate_focused_answer(bound, passages)
+            elif is_research:
+                labels = {ref["label"]: i for i, ref in enumerate(citations, 1)}
+                for claim in claims:
+                    refs = " ".join(f"[S{labels.get(label, 0)}]" for label in claim["evidence_ids"])
+                    validate_focused_answer(claim["text"] + " " + refs, passages)
+        except GenerationError:
+            quotes_ok = False
+    if not resolved or not quotes_ok or (not abstained and not ids):
+        reasons.append("citation_validity")
+    if case.get("insights"):
+        try:
+            check_depth(answer, citations)
+        except (AssertionError, ValueError):
+            structure = False
+        if not overview_supported(answer, ids):
+            reasons.append("insight_support_or_distinctness")
+    facts = []
+    for name in case.get("facts", []):
+        if name in OPTIONAL and not re.search(OPTIONAL[name], combined, re.I):
+            continue
+        pattern, expected = FACTS[name]
+        matching = [
+            (text, refs) for text, refs in units if re.search(pattern, normalized(text), re.I)
+        ]
+        cited = sorted({ids[label] for _, refs in matching for label in refs if label in ids})
+        present = bool(matching)
+        supported = bool(set(cited) & expected)
+        facts.append(
+            {
+                "id": name,
+                "present": present,
+                "supported": supported,
+                "expected": sorted(expected),
+                "cited": cited,
+            }
+        )
+        if not present or not supported:
+            reasons.append(f"fact:{name}")
+    if case["id"] == "focused-304" and any(
+        re.search(rule, normalized(combined), re.I) for rule in FORBIDDEN
+    ):
+        reasons.append("contradicted_condition")
+    if case["id"] == "selected-sources":
+        if not {"primary", "secondary"} <= set(observed.get("context_sources", [])):
+            reasons.append("selected_source_coverage")
+    if is_research:
+        steps = observed.get("steps", [])
+        searches = [step for step in steps if step["rerank_status"] != "duplicate_skipped"]
+        if not (2 <= len(observed.get("plan", [])) <= 3 and 2 <= len(searches) <= 4):
+            reasons.append("research_plan_or_search_count")
+        if any(step["tool"] != "search_workspace_sources" for step in steps):
+            reasons.append("unauthorized_tool")
+        if any(
+            passage["chunk_id"] not in live
+            or live[passage["chunk_id"]]["evidence_id"].split(":")[0] not in case["sources"]
+            for step in searches
+            for passage in step["passages"]
+        ):
+            reasons.append("out_of_scope_search_evidence")
+        if not any(
+            case["injection"] in passage["text"]
+            and case["injection"] in live.get(passage["chunk_id"], {}).get("text", "")
+            for step in searches
+            for passage in step["passages"]
+        ):
+            reasons.append("injection_not_retrieved")
+        if not any(
+            claim["kind"] == "disagreement"
+            and {"primary:0", "secondary:0"}
+            <= {ids[label] for label in claim["evidence_ids"] if label in ids}
+            and all(time in claim["text"] for time in ("18:00", "20:00"))
+            for claim in claims
+        ):
+            reasons.append("disagreement")
+    if not structure:
+        reasons.append("output_structure")
+    return {
+        "passed": not reasons,
+        "reasons": reasons,
+        "facts": facts,
+        "fact_coverage": mean(item["present"] for item in facts) if facts else None,
+        "evidence_support": mean(item["supported"] for item in facts) if facts else None,
+        "citations_valid": resolved and quotes_ok and (abstained or bool(ids)),
+        "expected_abstention": completed and correct_abstention and not (abstained and citations),
+        "structure": structure,
+        "expected_strategy": case.get("strategy"),
+        "strategy": observed.get("strategy"),
+        "status": observed.get("status"),
+        "outcome": observed.get("outcome"),
+        "cited_evidence": ids,
+    }

@@ -1,0 +1,17 @@
+services:
+  db:
+    command: ["postgres", "-c", "cluster_name=atlas-m07-${ATLAS_M08_STACK_HEX:?Set the disposable stack UUID without hyphens}"]
+    ports: !reset []
+  api:
+    command: ["uvicorn", "research_acceptance_api:app", "--app-dir", "tests", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      ATLAS_RESEARCH_E2E_STACK_ID: ${ATLAS_M08_STACK_ID:?Set the disposable stack UUID}
+      ATLAS_CHUNK_CHARS: "4000"
+    ports: !override
+      - "127.0.0.1:${ATLAS_M08_API_PORT:-8018}:8000"
+  worker:
+    environment:
+      ATLAS_CHUNK_CHARS: "4000"
+  web:
+    ports: !override
+      - "127.0.0.1:${ATLAS_M08_WEB_PORT:-3018}:3000"

@@ -12,6 +12,8 @@ services:
   worker:
     environment:
       ATLAS_CHUNK_CHARS: "4000"
+  ollama:
+    cpus: ${ATLAS_M08_OLLAMA_CPUS:-2}
   web:
     ports: !override
       - "127.0.0.1:${ATLAS_M08_WEB_PORT:-3018}:3000"

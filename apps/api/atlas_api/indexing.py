@@ -72,9 +72,9 @@ def enqueue(delivery: Queue, source_id: UUID, generation: int) -> bool:
             failure_ttl=DELIVERY_TTL,
         )
     except DuplicateJobError:
-        count("atlas_job_events", job="indexing", outcome="duplicate_delivery")
+        count("atlas_job_events", job_kind="indexing", outcome="duplicate_delivery")
     except RedisError:
-        count("atlas_job_events", job="indexing", outcome="delivery_unavailable")
+        count("atlas_job_events", job_kind="indexing", outcome="delivery_unavailable")
         emit("indexing.delivery", operation_id=source_id, generation=generation,
              outcome="failure", category="redis_unavailable")
         return False
@@ -127,7 +127,7 @@ def reconcile(engine: Engine, delivery: Queue) -> None:
             generation = index.generation
             fail(index, "worker_interrupted")
             outcome = "retry" if index.status == "pending" else "failure"
-            count("atlas_job_events", job="indexing", outcome=f"recovered_{outcome}")
+            count("atlas_job_events", job_kind="indexing", outcome=f"recovered_{outcome}")
             emit("indexing.recovered", operation_id=index.source_id, generation=generation,
                  outcome=outcome)
 
@@ -241,10 +241,10 @@ def process(
 ) -> int | None:
     job = claim(engine, source_id, generation)
     if not job:
-        count("atlas_job_events", job="indexing", outcome="unclaimed")
+        count("atlas_job_events", job_kind="indexing", outcome="unclaimed")
         return None
     with operation("indexing_execute", operation_id=source_id, generation=generation) as work:
-        duration("atlas_queue_wait", job.queue_seconds, job="indexing")
+        duration("atlas_queue_wait", job.queue_seconds, job_kind="indexing")
         emit("indexing.claimed", operation_id=source_id, generation=generation, attempt=job.attempt)
         try:
             if provider.profile.fingerprint != PROFILE_ID:

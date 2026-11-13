@@ -184,7 +184,7 @@ def test_actual_research_terminal_outcomes_and_stages(signals, research):  # noq
     assert {p.attributes["outcome"]: p.value for p in points(reader, "atlas_research_runs")} == {
         "completed": 1, "cancelled": 1,
     }
-    assert {p.attributes["job"]: p.count for p in points(reader, "atlas_queue_wait")}[
+    assert {p.attributes["job_kind"]: p.count for p in points(reader, "atlas_queue_wait")}[
         "research"
     ] == 2
     stages = {p.attributes["operation"] for p in points(reader, "atlas_operation_duration")}

@@ -46,9 +46,9 @@ def enqueue(delivery: Queue, settings: Settings, source_id: UUID, generation: in
             failure_ttl=DELIVERY_TTL,
         )
     except DuplicateJobError:
-        count("atlas_job_events", job="ingestion", outcome="duplicate_delivery")
+        count("atlas_job_events", job_kind="ingestion", outcome="duplicate_delivery")
     except RedisError:
-        count("atlas_job_events", job="ingestion", outcome="delivery_unavailable")
+        count("atlas_job_events", job_kind="ingestion", outcome="delivery_unavailable")
         emit("ingestion.delivery", operation_id=source_id, generation=generation,
              outcome="failure", category="redis_unavailable")
         return False

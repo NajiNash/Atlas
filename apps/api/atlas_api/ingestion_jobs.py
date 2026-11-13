@@ -131,10 +131,10 @@ def publish(engine: Engine, job: Claim, result: Extracted, chunks: list[Chunk]) 
 def process(engine: Engine, settings: Settings, source_id: UUID, generation: int) -> None:
     job = claim(engine, settings, source_id, generation)
     if job is None:
-        count("atlas_job_events", job="ingestion", outcome="unclaimed")
+        count("atlas_job_events", job_kind="ingestion", outcome="unclaimed")
         return
     with operation("ingestion_execute", operation_id=source_id, generation=generation) as work:
-        duration("atlas_queue_wait", job.queue_seconds, job="ingestion")
+        duration("atlas_queue_wait", job.queue_seconds, job_kind="ingestion")
         emit("ingestion.claimed", operation_id=source_id, generation=generation,
              attempt=job.attempt)
         try:

@@ -98,8 +98,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(atlas_queue_wait_seconds_bucket[5m])))",
-          "legendFormat": "{{job}}"
+          "expr": "histogram_quantile(0.95, sum by (le, job_kind) (rate(atlas_queue_wait_seconds_bucket[5m])))",
+          "legendFormat": "{{job_kind}}"
         }
       ]
     },
@@ -133,8 +133,8 @@
         },
         {
           "refId": "B",
-          "expr": "sum by (job, outcome) (rate(atlas_job_events_total[5m]))",
-          "legendFormat": "{{job}} {{outcome}}"
+          "expr": "sum by (job_kind, outcome) (rate(atlas_job_events_total[5m]))",
+          "legendFormat": "{{job_kind}} {{outcome}}"
         }
       ]
     },

@@ -49,7 +49,7 @@ def reconcile(engine: Engine, settings: Settings, delivery: Queue) -> None:
                 ),
             )
             outcome = "retry" if source.status == "queued" else "failure"
-            count("atlas_job_events", job="ingestion", outcome=f"recovered_{outcome}")
+            count("atlas_job_events", job_kind="ingestion", outcome=f"recovered_{outcome}")
             emit("ingestion.recovered", operation_id=source.id, generation=generation,
                  outcome=outcome)
 

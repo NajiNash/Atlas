@@ -244,14 +244,23 @@ def deterministic(dataset: dict, selected: set[str], behavior: bool) -> list[dic
             }
         )
     if behavior:
-        if not os.environ.get("ATLAS_TEST_DATABASE_URL") or not os.environ.get(
-            "ATLAS_TEST_REDIS_URL"
-        ):
+        database_url = os.environ.get("ATLAS_TEST_DATABASE_URL")
+        redis_url = os.environ.get("ATLAS_TEST_REDIS_URL")
+        if not database_url or not redis_url:
             raise EvaluationError("behavior_requires_disposable_postgresql_and_redis")
+        # Match ordinary CI even when the CLI is launched inside a real-model stack.
+        env = {
+            **os.environ,
+            "ATLAS_DATABASE_URL": database_url,
+            "ATLAS_REDIS_URL": redis_url,
+            "ATLAS_EMBEDDING_URL": "",
+            "ATLAS_RERANK_URL": "",
+        }
         for test in CONTROL_TESTS:
             result = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/" + test],
                 cwd=ROOT,
+                env=env,
                 capture_output=True,
                 check=False,
             )

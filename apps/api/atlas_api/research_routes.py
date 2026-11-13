@@ -14,7 +14,7 @@ from atlas_api.models import now
 from atlas_api.rag_context import passage
 from atlas_api.research_contracts import RunInput, RunSummary, RunView
 from atlas_api.research_models import ACTIVE_STATUSES, ResearchEvidence, ResearchRun
-from atlas_api.research_store import transition
+from atlas_api.research_store import emit_terminal, terminal_outcome, transition
 from atlas_api.routes import Database, accessible
 from atlas_api.security import authenticate
 from atlas_api.source_models import Source, SourceChunk
@@ -146,7 +146,8 @@ def read_run(workspace_id: UUID, run_id: UUID, request: Request, db: Database) -
 @router.post("/{run_id}/cancel", response_model=RunSummary)
 def cancel_run(workspace_id: UUID, run_id: UUID, request: Request, db: Database) -> RunSummary:
     run = find_run(db, request, workspace_id, run_id, write=True)
-    if run.status in ACTIVE_STATUSES:
+    transitioned = run.status in ACTIVE_STATUSES
+    if transitioned:
         current = summary(run)
         if current.status == "failed":
             transition(run, "failed", current.outcome)
@@ -154,4 +155,6 @@ def cancel_run(workspace_id: UUID, run_id: UUID, request: Request, db: Database)
             transition(run, "cancelled", "cancelled")
     response = summary(run)
     db.commit()
+    if transitioned:
+        emit_terminal(run_id, terminal_outcome(response.status, response.outcome))
     return response

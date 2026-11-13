@@ -3,6 +3,7 @@
 import io
 import json
 import logging
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -13,7 +14,10 @@ from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 from starlette.responses import StreamingResponse
+from test_auth_workspaces import HEADERS
 from test_chat import chat, events, send  # noqa: F401, F811
 from test_research_runs import Provider, research, start, work  # noqa: F401, F811
 from test_semantic_search import query, search_stack  # noqa: F401
@@ -22,8 +26,10 @@ from test_source_ingestion import context  # noqa: F401
 from atlas_api import telemetry
 from atlas_api.hybrid_retrieval import rerank
 from atlas_api.main import create_app
+from atlas_api.models import now
 from atlas_api.rerank_provider import RerankUnavailable
-from atlas_api.research_store import claim_next
+from atlas_api.research_models import ResearchLease, ResearchRun
+from atlas_api.research_store import claim_next, finish, release
 from atlas_api.retrieval import Passage, SearchResults
 
 
@@ -160,11 +166,6 @@ def test_actual_chat_reports_success_and_post_200_failure(signals, chat):  # noq
 
 
 def test_actual_research_terminal_outcomes_and_stages(signals, research):  # noqa: F811
-    from sqlalchemy.orm import Session
-    from test_auth_workspaces import HEADERS
-
-    from atlas_api.research_models import ResearchLease
-
     reader, _, _ = signals
     client, engine, base, selected, _ = research
     provider = Provider()
@@ -218,3 +219,72 @@ def test_one_query_embedding_emits_one_span_counter_and_duration(
                  if p.attributes["operation"] == "query_embedding"]
     assert counters == [1]
     assert durations == [1]
+
+@pytest.mark.parametrize(
+    "path, initial, terminal",
+    [
+        ("finish", "planning", "completed"),
+        ("cancel", "planning", "cancelled"),
+        ("release", "planning", "failed"),
+        ("expire", "queued", "expired"),
+    ],
+)
+def test_research_terminal_event_requires_commit(signals, research, path, initial, terminal):  # noqa: F811
+    reader, _, stream = signals
+    client, engine, base, selected, _ = research
+    identity = Provider().identity()
+    run_id = start(client, base, selected)
+    if path == "expire":
+        with Session(engine) as db, db.begin():
+            db.get(ResearchRun, run_id).deadline = now() - timedelta(seconds=1)
+    else:
+        assert claim_next(engine, identity) == run_id
+    with Session(engine) as db:
+        workspace_id = db.get(ResearchRun, run_id).workspace_id
+
+    def apply_transition():
+        if path == "finish":
+            finish(engine, run_id, workspace_id, [], {"fixture": "report"}, insufficient=False)
+        elif path == "release":
+            assert release(engine, run_id, "worker_error") == terminal
+        elif path == "expire":
+            assert claim_next(engine, identity) is None
+        else:
+            return client.post(f"{base}/{run_id}/cancel", headers=HEADERS, json={})
+
+    def fail_commit(db):
+        db.flush()
+        raise RuntimeError("forced commit failure")
+
+    event.listen(Session, "before_commit", fail_commit)
+    try:
+        if path == "cancel":
+            assert apply_transition().status_code == 500
+        else:
+            with pytest.raises(RuntimeError, match="forced commit failure"):
+                apply_transition()
+    finally:
+        event.remove(Session, "before_commit", fail_commit)
+
+    assert points(reader, "atlas_research_runs") == []
+    assert "research.terminal" not in stream.getvalue()
+    with Session(engine) as db:
+        run = db.get(ResearchRun, run_id)
+        assert run.status == initial
+        assert run.report is None
+
+    response = apply_transition()
+    if path == "cancel":
+        assert response.status_code == 200
+    counters = points(reader, "atlas_research_runs")
+    assert [(p.attributes["outcome"], p.value) for p in counters] == [(terminal, 1)]
+    logs = [json.loads(line) for line in stream.getvalue().splitlines()]
+    terminals = [log for log in logs if log["event"] == "research.terminal"]
+    assert [(log["operation_id"], log["outcome"]) for log in terminals] == [
+        (str(run_id), terminal),
+    ]
+    with Session(engine) as db:
+        run = db.get(ResearchRun, run_id)
+        assert run.status == ("failed" if path == "expire" else terminal)
+        if path == "finish":
+            assert run.report == {"fixture": "report"}

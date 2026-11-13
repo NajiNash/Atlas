@@ -1,13 +1,19 @@
 """Deterministic gates for metrics, support and the disposable target guard."""
 
+import hashlib
 import json
 from copy import deepcopy
 from unittest.mock import MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from sqlalchemy.orm import Session
+from test_semantic_search import Encoder
+from test_source_ingestion import context  # noqa: F401
 
+from atlas_api import indexing
+from atlas_api.source_models import Source
 from scripts import evaluate_m08
 from scripts.evaluate_m08 import (
     CONTROL,
@@ -18,7 +24,7 @@ from scripts.evaluate_m08 import (
     retrieval_result,
     validate,
 )
-from scripts.m08_live import EvaluationError, verify_target
+from scripts.m08_live import EvaluationError, Live, verify_target
 from scripts.m08_scoring import overview_supported, ranking, score_generation
 
 
@@ -404,3 +410,43 @@ def test_identity_preflight_never_follows_redirect_or_writes(status):
         with pytest.raises(EvaluationError, match="identity_mismatch"):
             verify_target(client, uuid4())
     assert seen == [("GET", "/test/research-stack")]
+
+def test_live_rfc_setup_publishes_frozen_html(dataset, context, tmp_path, monkeypatch):  # noqa: F811
+    client, engine, settings, delivery, _ = context
+    raw = b"<html><title>RFC fixture</title><main><p>Cache validators.</p></main></html>"
+    rfc = tmp_path / "rfc.html"
+    rfc.write_bytes(raw)
+    dataset["rfc"].update(sha256=hashlib.sha256(raw).hexdigest(), chunk_count=1)
+    stack_id = uuid4()
+    monkeypatch.setattr("scripts.m08_live.get_settings", lambda: settings)
+
+    @client.app.get("/test/research-stack")
+    def identity():
+        return {"stack_id": str(stack_id)}
+
+    live = Live(dataset, "http://127.0.0.1:18009", stack_id, rfc, "http://localhost:3000")
+    client.headers.update(live.client.headers)
+    live.client.close()
+    live.engine.dispose()
+    live.client = client
+    live.engine = engine
+    # The test engine already points to an isolated schema. Keep the real API identity check.
+    monkeypatch.setattr(live, "verify", lambda: verify_target(client, stack_id))
+    request = live.request
+
+    def request_with_indexer(method, path, **kwargs):
+        if method == "GET" and "/sources/" in path:
+            source_id = UUID(path.rsplit("/", 1)[-1])
+            with Session(engine) as db:
+                source = db.get(Source, source_id)
+                assert source.status == "ready"
+                assert source.chunk_count == 1
+            indexing.reconcile(engine, delivery)
+            indexing.process(engine, Encoder(), source_id, 1)
+        return request(method, path, **kwargs)
+
+    monkeypatch.setattr(live, "request", request_with_indexer)
+    live.setup({"rfc"})
+    evidence, = live.live.values()
+    assert evidence["evidence_id"] == "rfc:0"
+    assert evidence["text"] == "Cache validators."

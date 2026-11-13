@@ -16,7 +16,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from starlette.responses import StreamingResponse
 from test_chat import chat, events, send  # noqa: F401, F811
 from test_research_runs import Provider, research, start, work  # noqa: F401, F811
-from test_semantic_search import search_stack  # noqa: F401
+from test_semantic_search import query, search_stack  # noqa: F401
 from test_source_ingestion import context  # noqa: F401
 
 from atlas_api import telemetry
@@ -189,3 +189,32 @@ def test_actual_research_terminal_outcomes_and_stages(signals, research):  # noq
     ] == 2
     stages = {p.attributes["operation"] for p in points(reader, "atlas_operation_duration")}
     assert {"research_planning", "research_retrieving", "research_synthesizing"} <= stages
+
+@pytest.mark.parametrize("path", ["search", "chat"])
+def test_one_query_embedding_emits_one_span_counter_and_duration(
+    signals, chat, monkeypatch, path,  # noqa: F811
+):
+    reader, exporter, _ = signals
+    client, _, _, workspace, _, _ = chat
+    provider = client.app.state.embedding_provider
+    encode = provider.encode_query
+    calls = []
+
+    def record_call(question):
+        calls.append(question)
+        return encode(question)
+
+    monkeypatch.setattr(provider, "encode_query", record_call)
+    if path == "search":
+        assert query(client, workspace).status_code == 200
+    else:
+        assert events(send(chat))[-1]["type"] == "done"
+
+    assert len(calls) == 1
+    assert sum(span.name == "query_embedding" for span in exporter.get_finished_spans()) == 1
+    counters = [p.value for p in points(reader, "atlas_operations")
+                if p.attributes["operation"] == "query_embedding"]
+    durations = [p.count for p in points(reader, "atlas_operation_duration")
+                 if p.attributes["operation"] == "query_embedding"]
+    assert counters == [1]
+    assert durations == [1]

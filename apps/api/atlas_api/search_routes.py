@@ -82,8 +82,7 @@ def search_sync(workspace_id: UUID, body: SearchInput, request: Request, respons
         if provider.profile.fingerprint != PROFILE_ID:
             raise InferenceUnavailable
         with operation("query_embedding"):
-            with operation("query_embedding"):
-                vector = provider.encode_query(body.query)
+            vector = provider.encode_query(body.query)
     except QueryTooLong as exc:
         raise HTTPException(
             422, "This query is too long for the model. Shorten it and try again."

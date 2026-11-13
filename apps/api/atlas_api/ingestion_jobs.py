@@ -30,7 +30,7 @@ class Claim:
     storage_key: UUID | None
     original_url: str | None
     attempt: int
-    queue_seconds: float
+    queue_seconds: float | None
 
 
 def claim(engine: Engine, settings: Settings, source_id: UUID, generation: int) -> Claim | None:
@@ -134,7 +134,8 @@ def process(engine: Engine, settings: Settings, source_id: UUID, generation: int
         count("atlas_job_events", job_kind="ingestion", outcome="unclaimed")
         return
     with operation("ingestion_execute", operation_id=source_id, generation=generation) as work:
-        duration("atlas_queue_wait", job.queue_seconds, job_kind="ingestion")
+        if job.queue_seconds is not None:
+            duration("atlas_queue_wait", job.queue_seconds, job_kind="ingestion")
         emit("ingestion.claimed", operation_id=source_id, generation=generation,
              attempt=job.attempt)
         try:

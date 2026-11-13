@@ -150,8 +150,7 @@ def prepare(request: Request, workspace_id: UUID, body: ChatInput, turn_id: UUID
     overview = is_overview(body.question, source_titles or ())
     try:
         with operation("query_embedding"):
-            with operation("query_embedding"):
-                vector = request.app.state.embedding_provider.encode_query(query)
+            vector = request.app.state.embedding_provider.encode_query(query)
     except QueryTooLong as exc:
         raise GenerationError("context_limit") from exc
     except InferenceUnavailable as exc:

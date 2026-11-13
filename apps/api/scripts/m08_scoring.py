@@ -1,4 +1,4 @@
-"""Version 4 of the M08 curated, non-judge scoring rules."""
+"""Version 5 of the M08 curated, non-judge scoring rules."""
 
 import hashlib
 import json
@@ -13,10 +13,10 @@ from atlas_api.retrieval import Passage
 from scripts.evaluate_overview import check_depth
 
 CUTOFFS = (1, 3, 5)
-SCORER_VERSION = 4
+SCORER_VERSION = 5
 REF = re.compile(r"\[(S[0-9]+)\]")
 OTHER_METHOD = (
-    r"\b(?:POST|PUT|DELETE|PATCH|OPTIONS|CONNECT|TRACE|"
+    r"\b(?:POST|PUT|DELETE|PATCH|OPTIONS|CONNECT|TRACE|PROPFIND|"
     r"other (?:request )?methods?|(?:request )?methods? other than (?:GET|HEAD)|"
     r"non[- ]GET.{0,15}HEAD)\b"
 )
@@ -36,7 +36,8 @@ CONTRAST = re.compile(r";|\b(?:but|whereas|while|unlike)\b", re.I)
 NEGATED_LATCH = re.compile(
     r"\b(?:not|never|doesn['’]t|don['’]t|without|skip\w*|omit\w*|avoid\w*)"
     r"\s+(?:\w+\s+){0,2}"
-    r"(?:check\w*|verif\w*|inspect\w*)\b.{0,35}\blatch\b",
+    r"(?:(?:check\w*|verif\w*|inspect\w*)\b.{0,35}\blatch\b"
+    r"|latch\s+(?:check|verification|inspection)\b)",
     re.I,
 )
 SOURCE_LABEL = r"source\s+S[1-9][0-9]*"

@@ -137,12 +137,14 @@ def test_304_allows_contrast_with_post_returning_412(dataset):
     [
         ("For POST, the server returns 412 instead of 304", True),
         ("For POST, the server returns 412, not 304", True),
+        ("For PROPFIND, the server returns 412, not 304", True),
         ("The server returns 412 for request methods other than GET or HEAD", True),
         ("The server returns 412 for POST and 304 for GET or HEAD", True),
         ("The server returns 304 for GET or HEAD, 412 for POST", True),
         ("The server returns 412 for POST, never 304", True),
         ("The server does not return 304 for POST", True),
         ("A false condition also returns 304 for every other request method", False),
+        ("A false condition also returns 304 for PROPFIND.", False),
         ("For POST, the server returns 304 instead of 412", False),
         ("A false condition returns 304 for any method", False),
         ("A false condition returns 304 for POST and 412 for other methods", False),
@@ -154,7 +156,7 @@ def test_304_allows_contrast_with_post_returning_412(dataset):
 )
 def test_304_distinguishes_returned_status_from_excluded_status(dataset, sentence, passes):
     case, observed, live = observation(dataset, "focused-304")
-    observed["answer"] += f" {sentence} [S2]."
+    observed["answer"] += f" {sentence.rstrip('.')}. [S2]"
     result = score_generation(case, observed, live)
     assert result["citations_valid"]
     assert result["passed"] is passes
@@ -175,6 +177,7 @@ def test_research_accepts_unnamed_disagreement_with_both_citations(dataset):
     "text",
     [
         "Patrol checks the gate but skips checking the latch.",
+        "Patrol checks the gate but skips the latch check.",
         "Patrol verifies the gate while omitting inspection of the latch.",
     ],
 )

@@ -300,6 +300,7 @@ def retrieve(
     check_live: Callable[[], None] | None = None,
     *,
     adjacent: bool = False,
+    cover_sources: bool = False,
 ) -> SearchResults:
     with Session(engine) as db:
         db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY'))
@@ -316,5 +317,13 @@ def retrieve(
     if check_live:
         check_live()
     with Session(engine) as db:
-        result.items = live_passages(db, user_id, workspace_id, result.items, source_ids)[:limit]
+        items = live_passages(db, user_id, workspace_id, result.items, source_ids)
+    if cover_sources and source_ids:
+        first: dict[UUID, Passage] = {}
+        for item in items:
+            first.setdefault(item.source_id, item)
+        covered = [first[source_id] for source_id in source_ids if source_id in first]
+        reserved_ids = {item.chunk_id for item in covered}
+        items = covered + [item for item in items if item.chunk_id not in reserved_ids]
+    result.items = items[:limit]
     return result

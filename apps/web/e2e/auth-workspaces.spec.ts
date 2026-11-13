@@ -1,3 +1,4 @@
+import { browserOrigin } from "./test-origin";
 import { expect, test } from "@playwright/test";
 
 test("revoked browser session redirects back to login", async ({ page, browser }) => {
@@ -8,11 +9,11 @@ test("revoked browser session redirects back to login", async ({ page, browser }
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByLabel("Create a workspace")).toBeVisible();
   const revoker = await browser.newContext({
-    baseURL: "http://localhost:3000", storageState: await page.context().storageState(),
+    baseURL: browserOrigin, storageState: await page.context().storageState(),
   });
   try {
     expect((await revoker.request.post("/api/atlas/auth/logout", {
-      headers: { Origin: "http://localhost:3000", "X-Atlas-CSRF": "1" }, data: {},
+      headers: { Origin: browserOrigin, "X-Atlas-CSRF": "1" }, data: {},
     })).status()).toBe(204);
   } finally { await revoker.close(); }
   await page.getByLabel("Create a workspace").fill("Expired attempt");
@@ -84,7 +85,7 @@ test("real accounts, sessions, workspace persistence and isolation", async ({
   });
   // A different browser/account cannot retrieve or mutate the private workspace.
   const outsider = await browser.newContext({
-    baseURL: "http://localhost:3000",
+    baseURL: browserOrigin,
   });
   try {
     const anonymous = await outsider.request.get(
@@ -92,7 +93,7 @@ test("real accounts, sessions, workspace persistence and isolation", async ({
     );
     expect(anonymous.status()).toBe(401);
     const signup = await outsider.request.post("/api/atlas/auth/register", {
-      headers: { Origin: "http://localhost:3000", "X-Atlas-CSRF": "1" },
+      headers: { Origin: browserOrigin, "X-Atlas-CSRF": "1" },
       data: { email: `outsider-${crypto.randomUUID()}@example.com`, password },
     });
     expect(signup.status()).toBe(201);
@@ -104,7 +105,7 @@ test("real accounts, sessions, workspace persistence and isolation", async ({
     expect(
       (
         await outsider.request.patch(`/api/atlas/workspaces/${workspaceId}`, {
-          headers: { Origin: "http://localhost:3000", "X-Atlas-CSRF": "1" },
+          headers: { Origin: browserOrigin, "X-Atlas-CSRF": "1" },
           data: { name: "Stolen" },
         })
       ).status(),

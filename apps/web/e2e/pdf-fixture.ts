@@ -1,19 +1,19 @@
 export function pdfFixture(
   first = "Field notes begin at the river crossing.",
   second = "Page two records the ridge elevation.",
+  ...additional: string[]
 ): Buffer {
   const content = (line: string) => {
     const data = `BT /F1 12 Tf 72 700 Td (${line}) Tj ET`;
     return `<< /Length ${Buffer.byteLength(data)} >>\nstream\n${data}\nendstream`;
   };
+  const pages = [first, second, ...additional];
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>",
+    `<< /Type /Pages /Kids [${pages.map((_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${pages.length} >>`,
+    ...pages.map((_, i) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${pages.length + 3} 0 R >> >> /Contents ${i + pages.length + 4} 0 R >>`),
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    content(first),
-    content(second),
+    ...pages.map(content),
   ];
   let document = "%PDF-1.4\n";
   const offsets = objects.map((object, index) => {

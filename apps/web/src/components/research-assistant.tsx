@@ -21,7 +21,7 @@ interface ResearchSource {
 }
 interface ModelConfig { provider: string; model: string; available: boolean }
 
-function Answer({
+export function Answer({
   text, citations, onCitation,
 }: {
   text: string; citations: ChatCitation[];

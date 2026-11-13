@@ -2140,6 +2140,27 @@ p {
   border-bottom: 1px solid var(--accent);
   margin-inline: 0.1em;
 }
+
+.research-runs .research-form {
+  margin-block: 1rem;
+}
+
+.research-runs fieldset {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0.5rem;
+}
+
+.research-runs fieldset label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.research-runs li,
+.research-runs summary {
+  overflow-wrap: anywhere;
+}
 .research-sources { padding: 1rem 0; border: 0; border-bottom: 1px solid var(--line); min-width: 0; }
 .research-sources legend { font-size: 0.8rem; padding-top: 1rem; }
 .research-sources summary { cursor: pointer; margin-top: 0.7rem; font-size: 0.8rem; }

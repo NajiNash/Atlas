@@ -12,6 +12,7 @@ import { SourceLibrary } from "../src/components/source-library";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 const router = { replace };
+vi.mock("../src/components/research-runs", () => ({ ResearchRuns: () => null }));
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(),

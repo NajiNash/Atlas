@@ -13,6 +13,7 @@ import { ArrowRight, FileText, Globe2 } from "lucide-react";
 import { ApiError, atlasApi } from "./atlas-api";
 import { SemanticSearch } from "./semantic-search";
 import { ResearchAssistant } from "./research-assistant";
+import { ResearchRuns } from "./research-runs";
 
 interface Source {
   id: string;
@@ -381,6 +382,8 @@ function WorkspaceSourceLibrary({ workspaceId, workspaceName, owner }: SourceLib
       <ResearchAssistant key={`chat-${searchVersion}`} workspaceId={workspaceId}
         sources={page?.items ?? []} onExpired={handleExpired}
         onCitation={inspectPassage} />
+      <ResearchRuns key={`runs-${searchVersion}`} workspaceId={workspaceId}
+        sources={page?.items ?? []} onExpired={handleExpired} onCitation={inspectPassage} />
       <SemanticSearch key={`${workspaceId}-${searchVersion}`} workspaceId={workspaceId}
         onExpired={handleExpired} onInspect={inspectPassage} />
       {owner && (

@@ -5,6 +5,7 @@ from atlas_api import (  # noqa: F401 -- register metadata
     chat_models,
     embedding_models,
     models,
+    research_models,
     source_models,
 )
 from atlas_api.config import get_settings

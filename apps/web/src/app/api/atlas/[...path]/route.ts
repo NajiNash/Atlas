@@ -17,6 +17,9 @@ const conversations = new RegExp(`^workspaces/${uuid}/conversations$`);
 const conversation = new RegExp(`^workspaces/${uuid}/conversations/${uuid}$`);
 const chatConfig = new RegExp(`^workspaces/${uuid}/chat/config$`);
 const chatStream = new RegExp(`^workspaces/${uuid}/chat/stream$`);
+const researchRuns = new RegExp(`^workspaces/${uuid}/research-runs$`);
+const researchRun = new RegExp(`^workspaces/${uuid}/research-runs/${uuid}$`);
+const cancelResearch = new RegExp(`^workspaces/${uuid}/research-runs/${uuid}/cancel$`);
 const uploadLimit = 20 * 1024 ** 2 + 64 * 1024;
 const jsonLimit = 8192;
 
@@ -26,14 +29,17 @@ function allowed(route: string, method: string): boolean {
       return (
         route === "auth/me" ||
         route === "workspaces" ||
-        [workspace, sourceList, source, chunksPath, conversations, conversation, chatConfig].some((pattern) =>
+        route === "test/research-stack" ||
+        [workspace, sourceList, source, chunksPath, conversations, conversation, chatConfig,
+          researchRuns, researchRun].some((pattern) =>
           pattern.test(route),
         )
       );
     case "POST":
       return (
         /^(auth\/(register|login|logout)|workspaces)$/.test(route) ||
-        [uploadPath, urlPath, retryPath, searchPath, reindexPath, conversations, chatStream].some((pattern) =>
+        [uploadPath, urlPath, retryPath, searchPath, reindexPath, conversations, chatStream,
+          researchRuns, cancelResearch].some((pattern) =>
           pattern.test(route),
         )
       );

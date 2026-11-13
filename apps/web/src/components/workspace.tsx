@@ -106,16 +106,13 @@ export function Workspace({ user }: { user?: CurrentUser }) {
             onClick={() => setOpen(false)}><MessageSquare size={17} />Ask Atlas</a>
             : <button className="sidebar-link" disabled><MessageSquare size={17} />
               Ask Atlas<span className="upcoming">SOON</span></button>}
-          {[
-            { name: "Research runs", icon: Route },
-            { name: "Analytics", icon: ChartNoAxesCombined },
-          ].map(({ name, icon: Icon }) => (
-            <button key={name} className="sidebar-link" disabled>
-              <Icon size={17} />
-              {name}
-              <span className="upcoming">SOON</span>
-            </button>
-          ))}
+          {user ? <a className="sidebar-link" href="#research-runs"
+            onClick={() => setOpen(false)}><Route size={17} />Research Runs</a>
+            : <button className="sidebar-link" disabled><Route size={17} />
+              Research Runs<span className="upcoming">SOON</span></button>}
+          <button className="sidebar-link" disabled>
+            <ChartNoAxesCombined size={17} />Analytics<span className="upcoming">SOON</span>
+          </button>
         </nav>
         <div className="sidebar-bottom">
           <div className="foundation-note">

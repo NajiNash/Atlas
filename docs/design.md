@@ -59,6 +59,15 @@ The workspace adds an editorial research desk above the existing semantic search
 
 Provider identity and hosted-data disclosure are visible. Output stays plain text, with buttons only for server-backed citations. Progress and errors have accessible live regions, the composer has a persistent label, Stop generation remains visible during inference, and citation inspection restores focus through the existing source viewer. No new animation is needed.
 
+## M07 Research Runs
+
+The workspace panel uses the research desk's existing controls and excerpt
+viewer. Run history sits beside the detail view on desktop and flows above it
+on narrow screens. The timeline and individual search steps can be expanded
+with native keyboard controls. The current stage is announced separately from
+the report, and each citation restores focus to its own button after the
+excerpt closes.
+
 ## M06 passage finding
 
 The passage finder keeps its existing layout and Atlas typography. Results follow

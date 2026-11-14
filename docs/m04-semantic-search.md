@@ -26,7 +26,9 @@ flowchart LR
 is MIT licensed. Atlas uses revision `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`,
 Sentence Transformers 6.2.0, and PyTorch 2.15.0 CPU. It uses 384 dimensions,
 L2 normalization, and the model's 512-token sequence limit including special
-tokens. Queries use the model card's retrieval instruction. Documents use no
+tokens. Queries use the model card's retrieval instruction. Natural-language
+questions about preventing accidental overwrites combine the original query
+embedding with a second embedding for lost updates. Documents use no
 prefix. Query input is capped at 500 characters and rejected if the prefixed
 query exceeds the token budget.
 

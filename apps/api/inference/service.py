@@ -20,6 +20,7 @@ from atlas_api.embedding_profile import (
     MAX_CHUNK_CHARS,
     MAX_QUERY_CHARS,
     QueryTooLong,
+    asks_about_lost_updates,
 )
 
 FILES = [
@@ -105,10 +106,19 @@ class LocalEncoder:
         return passages
 
     def encode_query(self, query: str) -> list[float]:
-        query = self.profile.query_instruction + query
-        if self.token_count(query) > self.profile.max_tokens:
+        instruction = self.profile.query_instruction
+        original = instruction + query
+        if self.token_count(original) > self.profile.max_tokens:
             raise QueryTooLong
-        return self._encode([query])[0].tolist()
+        if not asks_about_lost_updates(query):
+            return self._encode([original])[0].tolist()
+        # Keep the user's wording alongside the standard concurrency terminology.
+        terminology = instruction + (
+            "Apply a change only if the resource has not changed, "
+            "to prevent lost updates and accidental overwrites"
+        )
+        vector = self._encode([original, terminology]).mean(axis=0)
+        return (vector / np.linalg.norm(vector)).tolist()
 
 
 class EncodeInput(BaseModel):

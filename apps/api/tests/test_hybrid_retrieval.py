@@ -17,7 +17,14 @@ from test_semantic_search import (
 from test_source_ingestion import context  # noqa: F401 -- transitive fixture
 
 from atlas_api import indexing
-from atlas_api.hybrid_retrieval import candidates, fuse, lexical_passages, rerank, retrieve
+from atlas_api.hybrid_retrieval import (
+    candidates,
+    fuse,
+    lexical_passages,
+    lexical_query,
+    rerank,
+    retrieve,
+)
 from atlas_api.models import Membership
 from atlas_api.rag_context import is_overview, resolve_selection, select_context
 from atlas_api.rerank_provider import RerankUnavailable
@@ -463,3 +470,13 @@ def test_overwrite_paraphrase_retrieves_lost_update_passage(search_stack):
         query = "How can one editor stop a second editor from accidentally overwriting their work?"
         result = candidates(db, user_id, workspace, query, unit(0))
     assert result.items[0].ordinal == 1
+
+
+@pytest.mark.parametrize("query", [
+    'How do I prevent "accidental overwrites"?',
+    "How do I prevent overwrites OR data loss?",
+    "How do I prevent overwrites -files?",
+    "How do I overwrite this file?",
+])
+def test_overwrite_expansion_preserves_explicit_syntax_and_other_intents(query):
+    assert lexical_query(query) == query

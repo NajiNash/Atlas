@@ -1,4 +1,5 @@
 """Synthetic acceptance through the standalone web proxy on two HTTPS origins."""
+
 import argparse
 from pathlib import Path
 
@@ -58,7 +59,9 @@ async function request(path, method = "GET", data) {
     {query: "What time does the coastal gate close?", source_ids: [source.id]});
   if (!search.items?.some(item => item.source_id === source.id)) throw Error("Search empty");
   const excerpts = await request(sourcePath + "/chunks");
-  if (!excerpts.items?.some(item => item.text.includes("coastal gate"))) throw Error("Excerpt missing");
+  if (!excerpts.items?.some(item => item.text.includes("coastal gate"))) {
+    throw Error("Excerpt missing");
+  }
   if (process.argv[2] === "fixture") {
     const conversation = await request(base + "/conversations", "POST", {});
     const stream = await fetch(app + prefix + base + "/chat/stream", {
@@ -89,7 +92,8 @@ async function request(path, method = "GET", data) {
     question: "When does the coastal gate close?"});
   const stopped = await request(base + "/research-runs/" + run.id + "/cancel", "POST");
   if (stopped.status !== "cancelled") throw Error("Research cancellation failed");
-  console.log("Passed readiness, registration, sign-in, upload, real indexing, search, excerpt and Research cancellation: " + origin);
+  console.log("Passed readiness, registration, sign-in, upload, real indexing, " +
+    "search, excerpt and Research cancellation: " + origin);
 })().catch(error => {console.error(error.message); process.exitCode = 1;});
 """
 
@@ -104,21 +108,54 @@ def main():
     args.profile = []
     release = manifest(args.manifest)
     target = Compose(args, release)
-    require(args.project.startswith(("atlas-release-", "atlas-m11-")),
-            "Use a disposable Atlas release test project")
+    require(
+        args.project.startswith(("atlas-release-", "atlas-m11-")),
+        "Use a disposable Atlas release test project",
+    )
     target.verify_running(release, "api", "web", "db", "embedding", "indexer")
     require(target.revision() == release["schema"], "Acceptance schema mismatch")
-    target.call("Could not generate synthetic PDF", "exec", "-T", "api", "python", "-c",
-                'import sys; sys.path.insert(0,"tests"); from pdf_fixture import pdf_bytes; '
-                'open("/tmp/atlas-smoke.pdf","wb").write(pdf_bytes('
-                '"The coastal gate closes at 18:00. A patrol checks the gate every evening."))')
-    data = target.call("Could not read synthetic PDF", "exec", "-T", "api",
-                       "cat", "/tmp/atlas-smoke.pdf", capture=True)
-    target.call("Could not stage synthetic PDF", "exec", "-T", "web", "sh", "-c",
-                "cat > /tmp/atlas-smoke.pdf", input=data)
+    target.call(
+        "Could not generate synthetic PDF",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "-c",
+        'import sys; sys.path.insert(0,"tests"); from pdf_fixture import pdf_bytes; '
+        'open("/tmp/atlas-smoke.pdf","wb").write(pdf_bytes('
+        '"The coastal gate closes at 18:00. A patrol checks the gate every evening."))',
+    )
+    data = target.call(
+        "Could not read synthetic PDF",
+        "exec",
+        "-T",
+        "api",
+        "cat",
+        "/tmp/atlas-smoke.pdf",
+        capture=True,
+    )
+    target.call(
+        "Could not stage synthetic PDF",
+        "exec",
+        "-T",
+        "web",
+        "sh",
+        "-c",
+        "cat > /tmp/atlas-smoke.pdf",
+        input=data,
+    )
     for origin in ("https://atlas-one.test", "https://atlas-two.test"):
-        target.call("Release proxy acceptance failed", "exec", "-T", "web",
-                    "node", "-e", BROWSER, origin, "fixture" if args.fixture_chat else "normal")
+        target.call(
+            "Release proxy acceptance failed",
+            "exec",
+            "-T",
+            "web",
+            "node",
+            "-e",
+            BROWSER,
+            origin,
+            "fixture" if args.fixture_chat else "normal",
+        )
 
 
 if __name__ == "__main__":

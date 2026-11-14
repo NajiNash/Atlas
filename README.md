@@ -196,3 +196,7 @@ for startup and a worked debugging example.
 
 Application trust boundaries and worker recovery are documented in
 [M10 hardening](docs/m10-hardening.md).
+
+## Releases
+
+See [Atlas release and recovery](docs/m11-release.md) for the digest manifest, production deployment, and rollback.

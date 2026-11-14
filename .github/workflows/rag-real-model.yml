@@ -15,6 +15,7 @@ jobs:
     # Includes M06 corpus/PDF/full-HTML evaluations in addition to M05 generation.
     timeout-minutes: 40
     env:
+      COMPOSE_PROJECT_NAME: atlas-rag-${{ github.run_id }}-${{ github.run_attempt }}
       ATLAS_TEST_MODEL_CACHE: ${{ github.workspace }}/.tmp/ci-model-cache
       ATLAS_TEST_OLLAMA_CACHE: ${{ github.workspace }}/.tmp/ci-ollama
       COMPOSE_FILE: docker-compose.yml:infra/compose.ci.yml:infra/compose.llm-ci.yml
@@ -64,11 +65,15 @@ jobs:
             .tmp/m06*-retrieval.json
       - run: docker compose logs --tail 70 api ollama indexer embedding reranker
         if: failure()
+      - name: Remove disposable real-model project
+        if: always()
+        run: docker compose down --volumes --remove-orphans
   m08:
     if: ${{ inputs.m08 }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      COMPOSE_PROJECT_NAME: atlas-rag-${{ github.run_id }}-${{ github.run_attempt }}
       ATLAS_TEST_MODEL_CACHE: ${{ github.workspace }}/.tmp/ci-model-cache
       ATLAS_TEST_OLLAMA_CACHE: ${{ github.workspace }}/.tmp/ci-ollama
       COMPOSE_FILE: docker-compose.yml:infra/compose.ci.yml:infra/compose.llm-ci.yml:infra/compose.m08.yml
@@ -110,3 +115,7 @@ jobs:
         with:
           name: m08-real
           path: .tmp/m08-real.json
+
+      - name: Remove disposable M08 project
+        if: always()
+        run: docker compose down --volumes --remove-orphans

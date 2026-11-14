@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tarfile
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -284,9 +285,26 @@ def save(path, value):
     temp.replace(path)
 
 
+@contextmanager
+def project_lock(project, image, env):
+    # Docker reserves a container name atomically on the target daemon.
+    name = f"{project}-release-lock"
+    result = run(
+        ["docker", "create", "--pull", "never", "--name", name,
+         "--label", "atlas.release.lock=true", image, "true"],
+        f"Could not acquire project lock {name}; check for an active deployment",
+        capture_output=True,
+        env=env,
+    )
+    container = result.stdout.decode().strip()
+    try:
+        yield
+    finally:
+        run(["docker", "rm", container], f"Could not release project lock {name}",
+            capture_output=True, env=env)
+
+
 def deploy(args, state):
-    current_path = state / "current.json"
-    current = manifest(current_path) if current_path.exists() else None
     release = manifest(args.manifest)
     target = Compose(args, release)
     print(
@@ -296,6 +314,13 @@ def deploy(args, state):
     target.preflight(release)
     if args.preflight:
         return
+    with project_lock(args.project, release["images"]["api"], target.env):
+        rollout(args, state, release, target)
+
+
+def rollout(args, state, release, target):
+    current_path = state / "current.json"
+    current = manifest(current_path) if current_path.exists() else None
     names = target.call("Could not enumerate the target", "ps", "-aq", capture=True).strip()
     volumes = run(
         [
@@ -328,23 +353,26 @@ def deploy(args, state):
         )
         location = state / f"backup-{uuid4().hex}"
         location.mkdir(mode=0o700)
-        old.call(
-            "Could not quiesce application writes",
-            "stop",
-            "web",
-            "api",
-            "worker",
-            "indexer",
-            "recovery",
-            "research-worker",
-        )
         try:
+            old.call(
+                "Could not quiesce application writes",
+                "stop",
+                "web",
+                "api",
+                "worker",
+                "indexer",
+                "recovery",
+                "research-worker",
+            )
             old.backup(location)
+            save(location / "manifest.json", current)
+            save(state / "previous.json", current)
         except (ReleaseError, OSError, tarfile.TarError):
-            old.start(args)
+            try:
+                old.start(args)
+            except ReleaseError as error:
+                print(f"Could not restart previous release: {error}", file=sys.stderr)
             raise
-        save(state / "previous.json", current)
-        save(location / "manifest.json", current)
         print(f"Verified backup {location.name}", flush=True)
     try:
         target.call(

@@ -39,7 +39,12 @@ python3 infra/release/deploy.py ./candidate.json --project atlas-rehearsal \
 ```
 
 Append `--preflight` to validate configuration, pull digests and verify labels
-without changing running services. The deployment locks its state directory,
+without changing running services. Deployment locks its state directory and
+reserves a uniquely named lock container on the target Docker daemon, so
+operators using different state directories cannot deploy to the same project
+concurrently. After an interrupted deploy, verify no operator is still running
+and inspect the active release before removing the stopped
+`<project>-release-lock` container. The deployment then
 checks the real database revision, quiesces Atlas writers, and saves the
 PostgreSQL dump and source archive together. Redis contains delivery state.
 Its pending ingestion and indexing work can be reconstructed from PostgreSQL

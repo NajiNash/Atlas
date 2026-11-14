@@ -47,6 +47,8 @@ class Provider:
         self.before_report = None
         self.evidence = []
         self.insufficient = False
+        self.invalid_reports = 0
+        self.report_attempts = 0
 
     def identity(self):
         return {"provider": "ollama", "model": "research-double"}
@@ -58,7 +60,15 @@ class Provider:
         if "subquestions" in schema["properties"]:
             result.text = json.dumps(self.plan)
         else:
+            self.report_attempts += 1
             self.evidence = json.loads(messages[-1]["content"])["evidence"]
+            if self.report_attempts <= self.invalid_reports:
+                result.text = json.dumps({
+                    "outcome": "insufficient_evidence", "answer": [], "findings": [],
+                    "gaps": ["No rule was found [S99]."],
+                })
+                yield result.text
+                return
             if self.before_report:
                 self.before_report()
             if self.insufficient:
@@ -110,6 +120,24 @@ def work(client, engine, run, provider):
     state = client.app.state
     asyncio.run(process_run(engine, run, state.settings, provider, state.embedding_provider,
                             state.reranker))
+
+
+@pytest.mark.parametrize(("invalid_reports", "status"), [(1, "completed"), (2, "failed")])
+def test_research_retries_invalid_citations_once(research, invalid_reports, status):
+    client, engine, base, selected, _ = research
+    provider = Provider()
+    provider.invalid_reports = invalid_reports
+    run = start(client, base, selected)
+    assert claim_next(engine, provider.identity()) == run
+    work(client, engine, run, provider)
+    answer = client.get(f"{base}/{run}").json()
+    assert provider.report_attempts == 2
+    assert answer["status"] == status
+    if status == "failed":
+        assert answer["outcome"] == "invalid_citations"
+        assert answer["report"] is None
+    else:
+        assert len(answer["report"]["citations"]) == 2
 
 
 def test_balanced_report_duplicate_search_private_history_and_redaction(research):

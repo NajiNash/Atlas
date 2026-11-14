@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from deploy import IMAGE_GROUPS, PLATFORM, ReleaseError, deploy, manifest
+from deploy import IMAGE_GROUPS, PLATFORM, ReleaseError, deploy, manifest, project_lock
 
 
 class ReleaseTests(unittest.TestCase):
@@ -83,6 +83,40 @@ class ReleaseTests(unittest.TestCase):
                     deploy(self.args, self.state)
                 previous.start.assert_called_once_with(self.args)
                 self.assertEqual(manifest(self.state / "current.json"), self.current)
+
+    def test_backup_manifest_write_failure_restarts_previous_release(self):
+        with (
+            patch("deploy.Compose") as compose,
+            patch("deploy.run") as run,
+            patch("deploy.save", side_effect=OSError("disk full")),
+        ):
+            candidate, previous = Mock(), Mock()
+            compose.side_effect = [candidate, previous]
+            run.return_value = subprocess.CompletedProcess([], 0, stdout=b"container-id")
+            candidate.call.return_value = b"atlas-api"
+            previous.revision.return_value = self.current["schema"]
+            with self.assertRaisesRegex(OSError, "disk full"):
+                deploy(self.args, self.state)
+            previous.start.assert_called_once_with(self.args)
+            candidate.start.assert_not_called()
+            self.assertEqual(manifest(self.state / "current.json"), self.current)
+
+    def test_project_lock_conflict_does_not_release_owner_lock(self):
+        env = {}
+        image = self.candidate["images"]["api"]
+        with patch("deploy.run") as run:
+            run.side_effect = [
+                subprocess.CompletedProcess([], 0, stdout=b"owner-id"),
+                ReleaseError("Project already locked"),
+                subprocess.CompletedProcess([], 0),
+            ]
+            with project_lock(self.args.project, image, env):
+                with self.assertRaisesRegex(ReleaseError, "already locked"):
+                    with project_lock(self.args.project, image, env):
+                        self.fail("Concurrent project lock acquired")
+                self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args_list[0].args[0], run.call_args_list[1].args[0])
+            self.assertEqual(run.call_args.args[0], ["docker", "rm", "owner-id"])
 
 
 if __name__ == "__main__":

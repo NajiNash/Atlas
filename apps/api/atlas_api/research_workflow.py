@@ -232,11 +232,25 @@ async def execute_run(
             min(settings.research_context_bytes, settings.llm_context_tokens - output - 2700),
         )
         if evidence:
-            raw = await generate(llm, settings, SYNTHESIZER, {
+            payload = {
                 "question": question, "subquestions": [item.question for item in plan.subquestions],
                 "evidence": [evidence_record(item, f"S{i}") for i, item in enumerate(evidence, 1)],
-            }, DraftReport, output)
-            draft, cited = validate_report(raw, evidence)
+            }
+            raw = await generate(llm, settings, SYNTHESIZER, payload, DraftReport, output)
+            try:
+                draft, cited = validate_report(raw, evidence)
+            except GenerationError as exc:
+                if exc.code != "invalid_citations":
+                    raise
+                still_active()
+                raw = await generate(
+                    llm, settings, SYNTHESIZER + (
+                        " The previous report failed citation validation. Use only IDs listed "
+                        "in evidence, omit inline citation markers, and cite distinct sources "
+                        "for a disagreement. Prefer paraphrases without quotation marks."
+                    ), payload, DraftReport, output,
+                )
+                draft, cited = validate_report(raw, evidence)
         else:
             draft, cited = DraftReport(
                 outcome="insufficient_evidence", answer=[], findings=[],

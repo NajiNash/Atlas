@@ -25,7 +25,8 @@ Authenticate Docker to GHCR with pull access if packages are private. Keep the
 environment file at mode 0600 and state directory at 0700 on Linux. Set
 `POSTGRES_PASSWORD` to a unique URL-safe secret of at least 20 characters,
 and `ATLAS_CORS_ORIGINS` to a JSON list of exact HTTPS origins. Use the same
-database credentials across upgrades. Bind the public TLS reverse proxy to
+database credentials across upgrades. Set `ATLAS_RELEASE_API_PORT` and
+`ATLAS_RELEASE_WEB_PORT` in the environment file for a parallel rehearsal. Bind the public TLS reverse proxy to
 the loopback web port, allow PDF uploads, and disable buffering of chat SSE.
 Keep the API, database, Redis, and observability services private. Add
 `--profile observability` or `--profile llm` when needed. For local generation,

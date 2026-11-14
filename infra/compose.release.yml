@@ -5,7 +5,10 @@ services:
   migrate: &api
     build: !reset null
     image: ${ATLAS_API_IMAGE:?Set by the release manifest}
-  api: *api
+  api:
+    <<: *api
+    ports: !override
+      - "127.0.0.1:${ATLAS_RELEASE_API_PORT:-8000}:8000"
   worker: *api
   recovery: *api
   indexer: *api
@@ -15,5 +18,7 @@ services:
     image: ${ATLAS_INFERENCE_IMAGE:?Set by the release manifest}
   reranker: *inference
   web:
+    ports: !override
+      - "127.0.0.1:${ATLAS_RELEASE_WEB_PORT:-3000}:3000"
     build: !reset null
     image: ${ATLAS_WEB_IMAGE:?Set by the release manifest}

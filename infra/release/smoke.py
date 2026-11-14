@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 
-from deploy import Compose, manifest
+from deploy import Compose, manifest, require
 
 BROWSER = r"""
 const origin = process.argv[1];
@@ -104,7 +104,10 @@ def main():
     args.profile = []
     release = manifest(args.manifest)
     target = Compose(args, release)
-    assert target.revision() == release["schema"]
+    require(args.project.startswith(("atlas-release-", "atlas-m11-")),
+            "Use a disposable Atlas release test project")
+    target.verify_running(release, "api", "web", "db", "embedding", "indexer")
+    require(target.revision() == release["schema"], "Acceptance schema mismatch")
     target.call("Could not generate synthetic PDF", "exec", "-T", "api", "python", "-c",
                 'import sys; sys.path.insert(0,"tests"); from pdf_fixture import pdf_bytes; '
                 'open("/tmp/atlas-smoke.pdf","wb").write(pdf_bytes('

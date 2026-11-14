@@ -141,6 +141,17 @@ class Compose:
                   'if(!r.ok || (await r.json()).status!=="ready") process.exit(1)'
                   '}).catch(()=>process.exit(1))')
 
+    def verify_running(self, release, *services):
+        roles = {service: role for role, group in IMAGE_GROUPS.items() for service in group}
+        for service in services:
+            container = self.call(f"Could not identify {service}", "ps", "-q", service,
+                                  capture=True).decode().strip()
+            require(re.fullmatch(r"[a-f0-9]{64}", container), f"{service} is not running")
+            image = run(["docker", "inspect", "--format", "{{.Config.Image}}", container],
+                        f"Could not inspect {service}", capture_output=True,
+                        env=self.env).stdout.decode().strip()
+            require(image == release["images"][roles[service]], f"Wrong running image for {service}")
+
 
 def save(path, value):
     temp = path.with_suffix(".tmp")
@@ -164,7 +175,6 @@ def deploy(args, state):
     require(current or not (volumes or names), "Existing target needs its current manifest in state")
     old = Compose(args, current) if current else None
     if old:
-
         old.preflight(current)
         actual = old.revision()
         require(actual == current["schema"], "Current database revision differs from current manifest")
@@ -190,6 +200,8 @@ def deploy(args, state):
         target.call("Inference failed readiness", "up", "-d", "--no-build", "--wait",
                     "--wait-timeout", str(args.timeout), "embedding", "reranker")
         target.start(args)
+        target.verify_running(release, "api", "worker", "recovery", "indexer",
+                              "research-worker", "db", "embedding", "reranker", "web")
     except ReleaseError:
         target.call("Could not stop failed candidate", "stop", "web", "api", "worker",
                     "indexer", "recovery", "research-worker")

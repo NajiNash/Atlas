@@ -53,7 +53,9 @@ def manifest(path):
 def run(command, stage, **kwargs):
     try:
         return subprocess.run(command, check=True, timeout=900, **kwargs)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+    except subprocess.CalledProcessError as error:
+        raise ReleaseError(f"{stage} (exit {error.returncode})") from None
+    except (subprocess.TimeoutExpired, OSError):
         raise ReleaseError(stage) from None
 
 
@@ -308,8 +310,10 @@ def deploy(args, state):
         capture_output=True,
         env=target.env,
     ).stdout.strip()
+    reusable = {f"{args.project}_atlas_model_cache", f"{args.project}_atlas_ollama"}
+    durable = set(volumes.decode().splitlines()) - reusable
     require(
-        current or not (volumes or names), "Existing target needs its current manifest in state"
+        current or not (durable or names), "Existing target needs its current manifest in state"
     )
     old = Compose(args, current) if current else None
     if old:

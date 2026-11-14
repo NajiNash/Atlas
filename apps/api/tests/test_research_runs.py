@@ -333,3 +333,63 @@ def test_concurrent_claim_has_one_winner_and_cancel_is_durable(research):
         assert db.get(ResearchRun, run).report is None
     following = start(client, base, selected)
     assert claim_next(engine, provider.identity()) == following
+
+def test_disconnect_during_submission_keeps_research_run(research):
+    from uuid import uuid4
+
+    from sqlalchemy import select
+
+    client, engine, base, selected, _ = research
+    request_id = uuid4()
+    payload = json.dumps({
+        "request_id": str(request_id),
+        "source_ids": selected,
+        "question": "Compare the coastal gate opening policy and patrol procedures.",
+    }).encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": base,
+        "root_path": "",
+        "query_string": b"",
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"cookie", b"; ".join(
+                f"{name}={value}".encode() for name, value in client.cookies.items()
+            )),
+            *((name.lower().encode(), value.encode()) for name, value in HEADERS.items()),
+        ],
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+    }
+    body_delivered = False
+
+    async def receive():
+        nonlocal body_delivered
+        if body_delivered:
+            return {"type": "http.disconnect"}
+        body_delivered = True
+        return {"type": "http.request", "body": payload, "more_body": False}
+
+    async def send(message):
+        assert message["type"] == "http.response.start"
+        assert message["status"] == 202
+        raise BrokenPipeError("submission client disconnected")
+
+    with pytest.raises(BrokenPipeError):
+        asyncio.run(client.app(scope, receive, send))
+
+    with Session(engine) as db:
+        run = db.scalars(select(ResearchRun).where(ResearchRun.request_id == request_id)).one()
+        assert run.status == "queued"
+        run_id = run.id
+
+    retry = client.post(base, headers=HEADERS, json=json.loads(payload))
+    assert retry.status_code == 202 and retry.json()["id"] == str(run_id)
+    provider = Provider()
+    assert claim_next(engine, provider.identity()) == run_id
+    work(client, engine, run_id, provider)
+    assert client.get(f"{base}/{run_id}").json()["status"] == "completed"

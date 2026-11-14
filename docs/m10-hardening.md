@@ -32,3 +32,17 @@ leases clear before submitting another run. Keep the database, Redis, and
 sources volumes attached. Avoid editing job state manually.
 
 M10 uses the existing schema, session cookies, and provider configuration.
+
+## API image maintenance
+
+The API image uses Debian trixie, applies the zlib security update during
+build, and checks that zlib1g meets Debian's fixed version. It installs
+dnspython 2.9.2 from the lockfile and removes pip and its bundled libraries
+after checking the installed dependencies.
+
+An offline Trivy scan of the rebuilt API image, using the same advisory
+database as the baseline scan, cleared all eight high-severity entries that
+listed fixes. The remaining 47 high-severity entries were Debian package
+findings without fixed versions listed. This comparison covers the API
+image. The ingestion and security test suites passed 62 checks against
+isolated PostgreSQL and Redis.

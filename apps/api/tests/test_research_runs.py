@@ -137,7 +137,7 @@ def test_research_retries_invalid_citations_once(research, invalid_reports, stat
         assert answer["outcome"] == "invalid_citations"
         assert answer["report"] is None
     else:
-        assert len(answer["report"]["citations"]) == 2
+        assert {citation["source_id"] for citation in answer["citations"]} == set(selected)
 
 
 def test_balanced_report_duplicate_search_private_history_and_redaction(research):

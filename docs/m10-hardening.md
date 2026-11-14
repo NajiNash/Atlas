@@ -20,6 +20,9 @@ that has yet to be sent. Content already delivered remains with the client.
 Research Runs are durable background work. Disconnecting a browser leaves
 the run active, while cancellation fences publication until inference releases
 its lease. Terminal run telemetry follows the database commit.
+Synthesis constrains citation IDs to the excerpts supplied to the model.
+A report with excerpts from only one source can produce findings and
+inferences. Disagreements require citations from distinct sources.
 If synthesis returns invalid citations, the worker tries once more with the
 same authorized excerpts and a stricter citation instruction. The retry uses
 the existing run and model-call deadlines. Only a validated report is saved.

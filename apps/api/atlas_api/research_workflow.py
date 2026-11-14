@@ -44,9 +44,12 @@ SYNTHESIZER = (
     "Compare what the evidence excerpts explicitly say. If excerpts disagree about a fact, "
     "the disagreement itself is a grounded result. Set outcome to grounded, state both "
     "claims in a disagreement sentence, and cite both excerpts. Do not pick a winner. "
-    "Report the supported parts of the question even if other parts are unresolved. "
-    "Give a concise answer and distinct findings. Each claim is one complete sentence "
-    "with IDs that support it. Label inferences and put unresolved issues in gaps, "
+    "Cover each supported part of the question, including any requested procedure. "
+    "Use findings for additional supported facts and avoid repeating the answer. "
+    "Give a concise answer and distinct findings. Each claim is exactly one sentence "
+    "ending in a period, with supporting IDs in evidence_ids. Use finding for a fact "
+    "stated by one source. Use disagreement only when citing excerpts from two or more "
+    "distinct sources. Label inferences and put unresolved issues in gaps, "
     "without quotations or citation markers in gaps. "
     "Use insufficient_evidence only when no excerpt supports a meaningful answer to any "
     "part of the question. In that case leave answer and findings empty and describe a gap. "
@@ -132,7 +135,7 @@ def validate_report(raw: str, evidence: list[Passage]) -> tuple[DraftReport, dic
 
 async def generate(
     llm: LLMProvider, settings: Settings, instructions: str, payload: dict,
-    contract: type[BaseModel], output: int,
+    contract: type[BaseModel], output: int, *, schema: dict | None = None,
 ) -> str:
     messages = [
         {"role": "system", "content": instructions},
@@ -146,7 +149,8 @@ async def generate(
     try:
         with anyio.fail_after(settings.llm_timeout_seconds):
             async with aclosing(llm.stream(
-                messages, result, schema=contract.model_json_schema(), output_tokens=output,
+                messages, result, schema=schema or contract.model_json_schema(),
+                output_tokens=output,
             )) as stream:
                 async for _ in stream:
                     pass
@@ -236,7 +240,14 @@ async def execute_run(
                 "question": question, "subquestions": [item.question for item in plan.subquestions],
                 "evidence": [evidence_record(item, f"S{i}") for i, item in enumerate(evidence, 1)],
             }
-            raw = await generate(llm, settings, SYNTHESIZER, payload, DraftReport, output)
+            schema = DraftReport.model_json_schema()
+            claim = schema["$defs"]["Claim"]["properties"]
+            claim["evidence_ids"]["items"]["enum"] = [item["id"] for item in payload["evidence"]]
+            if len({item.source_id for item in evidence}) == 1:
+                claim["kind"]["enum"].remove("disagreement")
+            raw = await generate(
+                llm, settings, SYNTHESIZER, payload, DraftReport, output, schema=schema,
+            )
             try:
                 draft, cited = validate_report(raw, evidence)
             except GenerationError as exc:
@@ -245,10 +256,11 @@ async def execute_run(
                 still_active()
                 raw = await generate(
                     llm, settings, SYNTHESIZER + (
-                        " The previous report failed citation validation. Use only IDs listed "
-                        "in evidence, omit inline citation markers, and cite distinct sources "
-                        "for a disagreement. Prefer paraphrases without quotation marks."
-                    ), payload, DraftReport, output,
+                        " Rebuild the report from the excerpts. If any excerpt directly answers "
+                        "part of the question, set outcome to grounded and state a supported "
+                        "fact in both answer and findings. Put the supporting IDs in "
+                        "evidence_ids. Omit inline markers and paraphrase without quotes."
+                    ), payload, DraftReport, output, schema=schema,
                 )
                 draft, cited = validate_report(raw, evidence)
         else:

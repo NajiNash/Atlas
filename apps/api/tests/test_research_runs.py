@@ -62,6 +62,10 @@ class Provider:
         else:
             self.report_attempts += 1
             self.evidence = json.loads(messages[-1]["content"])["evidence"]
+            claim = schema["$defs"]["Claim"]["properties"]
+            assert claim["evidence_ids"]["items"]["enum"] == [
+                item["id"] for item in self.evidence
+            ]
             if self.report_attempts <= self.invalid_reports:
                 result.text = json.dumps({
                     "outcome": "insufficient_evidence", "answer": [], "findings": [],

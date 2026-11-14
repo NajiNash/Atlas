@@ -7,6 +7,7 @@ from datetime import timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
@@ -20,9 +21,10 @@ from atlas_api import indexing
 from atlas_api.config import Settings
 from atlas_api.llm_provider import GenerationError
 from atlas_api.models import Membership, User, now
+from atlas_api.research_contracts import Plan
 from atlas_api.research_models import ResearchLease, ResearchRun
 from atlas_api.research_store import claim_next
-from atlas_api.research_workflow import process_run, validate_plan, validate_report
+from atlas_api.research_workflow import generate, process_run, validate_plan, validate_report
 from atlas_api.retrieval import Passage
 
 
@@ -393,3 +395,26 @@ def test_disconnect_during_submission_keeps_research_run(research):
     assert claim_next(engine, provider.identity()) == run_id
     work(client, engine, run_id, provider)
     assert client.get(f"{base}/{run_id}").json()["status"] == "completed"
+
+def test_research_generation_enforces_total_timeout_and_closes_stream():
+    closed = False
+
+    class SlowProvider:
+        async def stream(self, messages, result, **kwargs):
+            nonlocal closed
+            try:
+                while True:
+                    await anyio.sleep(0.01)
+                    yield " "
+            finally:
+                closed = True
+
+    settings = Settings(_env_file=None).model_copy(update={"llm_timeout_seconds": 0.05})
+
+    async def check():
+        with anyio.fail_after(2):
+            with pytest.raises(GenerationError, match="model_unavailable"):
+                await generate(SlowProvider(), settings, "Plan", {}, Plan, 128)
+
+    asyncio.run(check())
+    assert closed

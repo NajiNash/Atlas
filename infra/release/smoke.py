@@ -90,7 +90,7 @@ async function request(path, method = "GET", data) {
   const run = await request(base + "/research-runs", "POST", {
     request_id: crypto.randomUUID(), source_ids: [source.id],
     question: "When does the coastal gate close?"});
-  const stopped = await request(base + "/research-runs/" + run.id + "/cancel", "POST");
+  const stopped = await request(base + "/research-runs/" + run.id + "/cancel", "POST", {});
   if (stopped.status !== "cancelled") throw Error("Research cancellation failed");
   console.log("Passed readiness, registration, sign-in, upload, real indexing, " +
     "search, excerpt and Research cancellation: " + origin);
@@ -159,4 +159,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    from deploy import ReleaseError
+
+    try:
+        main()
+    except ReleaseError as error:
+        sys.exit(str(error))

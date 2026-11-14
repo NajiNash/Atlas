@@ -141,10 +141,17 @@ async def generate(
     if token_bound(messages) + output > settings.llm_context_tokens:
         raise GenerationError("context_limit")
     result = Generation()
-    async with aclosing(llm.stream(messages, result, schema=contract.model_json_schema(),
-                                   output_tokens=output)) as stream:
-        async for _ in stream:
-            pass
+    # The HTTP client's read timeout is per read. A provider that keeps
+    # streaming can otherwise consume the entire Research Run deadline.
+    try:
+        with anyio.fail_after(settings.llm_timeout_seconds):
+            async with aclosing(llm.stream(
+                messages, result, schema=contract.model_json_schema(), output_tokens=output,
+            )) as stream:
+                async for _ in stream:
+                    pass
+    except TimeoutError as exc:
+        raise GenerationError("model_unavailable") from exc
     return result.text
 
 

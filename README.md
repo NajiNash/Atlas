@@ -97,7 +97,7 @@ Terminal 1, from the root (this makes the root `.env` available to the API):
 ```powershell
 $env:PYTHONPATH = "$PWD/apps/api"
 & .\apps\api\.venv\Scripts\alembic.exe -c apps/api/alembic.ini upgrade head
-& .\apps\api\.venv\Scripts\python.exe -m uvicorn atlas_api.main:app --reload --port 8000
+& .\apps\api\.venv\Scripts\python.exe -m uvicorn atlas_api.main:app --reload --port 8000 --no-proxy-headers
 ```
 
 Terminal 2:
@@ -156,7 +156,7 @@ For a guided reading path, see [what to study](docs/learning.md). To include all
 
 Register an account, create a workspace, rename it, log out and log in again to verify persistence. Choose a workspace from the selector; its ID is reflected in the URL. Deletion requires typing its current name. Owners can rename/delete; members have read access. Membership invitations and management are not exposed in M02.
 
-Existing installations use `docker compose up --build -d`; Compose applies `0002_auth_workspaces` without resetting the volume. Local HTTP uses HttpOnly SameSite cookies. Production configuration requires `ATLAS_COOKIE_SECURE=true` and HTTPS `ATLAS_CORS_ORIGINS`; this is not a deployment guide. Session lifetime defaults to 168 hours (`ATLAS_SESSION_HOURS`). No authentication secret is stored in localStorage.
+Existing installations use `docker compose up --build -d`. Compose applies `0002_auth_workspaces` and preserves the database volume. Local HTTP uses HttpOnly SameSite cookies. See the [production Compose configuration](docs/m10-hardening.md#production-compose-configuration) for HTTPS origins, Secure cookies, and database credentials. Session lifetime defaults to 168 hours (`ATLAS_SESSION_HOURS`). No authentication secret is stored in localStorage.
 
 Real PostgreSQL tests create a temporary schema and require `ATLAS_TEST_DATABASE_URL` (otherwise they are explicitly skipped). Never point tests at production. Browser tests create local test accounts; see [authentication, API contracts and security limitations](docs/auth-workspaces.md) and [validation evidence](docs/validation.md). GitHub Actions enables the real integration paths.
 
@@ -193,3 +193,6 @@ docker compose up -d worker
 The optional M09 Compose overlay provides an Atlas Grafana dashboard, metrics,
 traces, and correlated JSON logs. See the [M09 observability guide](docs/m09-observability.md)
 for startup and a worked debugging example.
+
+Application trust boundaries and worker recovery are documented in
+[M10 hardening](docs/m10-hardening.md).

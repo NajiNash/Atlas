@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 from test_auth_workspaces import HEADERS, register
@@ -19,8 +19,8 @@ from atlas_api.chat_models import ChatTurn
 from atlas_api.chat_service import events as stream_events
 from atlas_api.chat_store import claim
 from atlas_api.llm_provider import GenerationError
-from atlas_api.models import Membership, User
-from atlas_api.source_models import Source
+from atlas_api.models import AuthSession, Membership, User, now
+from atlas_api.source_models import Source, SourceChunk
 from atlas_api.source_text import Segment, chunk_text
 
 
@@ -714,3 +714,53 @@ def test_retrieval_database_failure_is_terminal_and_does_not_expose_internal_tex
     client, _, _, workspace, _, conversation = chat
     turn = client.get(f'/workspaces/{workspace}/conversations/{conversation}').json()['turns'][-1]
     assert turn['status'] == 'failed' and turn['answer'] is None and turn['citations'] == []
+
+def test_revocation_before_answer_fragment_withholds_output(chat, monkeypatch):
+    _, engine, provider, _, _, _ = chat
+
+    def revoke():
+        with Session(engine) as db, db.begin():
+            db.execute(update(AuthSession).values(revoked_at=now()))
+
+    # Hold the polling clock still so this tests the output boundary directly.
+    monkeypatch.setattr("atlas_api.chat_service.monotonic", lambda: 0)
+    provider.after_delta = revoke
+    stream = events(send(chat))
+    assert stream[-1]["type"] == "error"
+    assert not any(item["type"] in {"delta", "citations", "done"} for item in stream)
+    with Session(engine) as db:
+        turn = db.scalar(select(ChatTurn))
+        assert turn.status == "failed"
+        assert turn.answer is None
+
+def test_real_foreign_ids_are_rejected_across_workspace_routes(chat):
+    client, engine, _, workspace, source, conversation = chat
+    assert events(send(chat))[-1]["type"] == "done"
+    with Session(engine) as db:
+        chunk_id = db.scalar(select(SourceChunk.id).where(SourceChunk.source_id == source))
+    with TestClient(client.app) as other:
+        assert register(other, "m10-other@example.com").status_code == 201
+        created = other.post("/workspaces", headers=HEADERS, json={"name": "Other workspace"})
+        assert created.status_code == 201
+        foreign = created.json()["id"]
+        outside = ready_source(engine, UUID(foreign), ["Foreign private evidence."])
+        own = f"/workspaces/{workspace}"
+        outside_base = f"/workspaces/{foreign}"
+        assert other.get(own).status_code == 404
+        assert other.get(f"{own}/sources/{source}/chunks").status_code == 404
+        assert other.get(f"{outside_base}/conversations/{conversation}").status_code == 404
+        assert other.patch(f"{own}/conversations/{conversation}", headers=HEADERS,
+                           json={"title": "Foreign write"}).status_code == 404
+        assert other.request("DELETE", f"{own}/conversations/{conversation}",
+                             headers=HEADERS, json={}).status_code == 404
+        assert other.request("DELETE", f"{outside_base}/sources/{source}",
+                             headers=HEADERS, json={}).status_code == 404
+        assert other.post(f"{outside_base}/sources/{source}/reindex", headers=HEADERS,
+                          json={}).status_code == 404
+        assert other.get(f"{outside_base}/sources/{source}/chunks").status_code == 404
+        response = client.post(f"{own}/search", headers=HEADERS, json={
+            "query": "cache validators", "source_ids": [str(source), str(outside)],
+        })
+        assert response.status_code == 200
+        assert {item["chunk_id"] for item in response.json()["items"]} == {str(chunk_id)}
+        assert send(chat, source_ids=[str(source), str(outside)]).status_code == 404

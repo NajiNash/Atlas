@@ -4,10 +4,13 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_prefix="ATLAS_")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_prefix="ATLAS_",
+                                          hide_input_in_errors=True)
     environment: str = "development"
     database_url: str = "postgresql+psycopg://atlas:atlas_local@127.0.0.1:5432/atlas"
     cors_origins: list[str] = ["http://localhost:3000"]
@@ -71,6 +74,13 @@ class Settings(BaseSettings):
             not self.cookie_secure or any(not x.startswith("https://") for x in self.cors_origins)
         ):
             raise ValueError("Production requires Secure cookies and HTTPS origins")
+        if self.environment == "production":
+            try:
+                password = make_url(self.database_url).password
+            except (ArgumentError, ValueError):
+                raise ValueError("Production requires a valid PostgreSQL URL") from None
+            if not password or password == "atlas_local":
+                raise ValueError("Production requires a PostgreSQL password other than atlas_local")
         return self
 
     @field_validator("database_url")
@@ -114,16 +124,24 @@ class Settings(BaseSettings):
     @field_validator("cors_origins")
     @classmethod
     def explicit_origins(cls, value: list[str]) -> list[str]:
-        if not value or any(
-            urlsplit(origin).scheme not in {"http", "https"}
-            or not urlsplit(origin).netloc
-            or urlsplit(origin).path
-            or urlsplit(origin).query
-            or urlsplit(origin).fragment
-            or urlsplit(origin).username
-            for origin in value
-        ):
+        if not value:
             raise ValueError("CORS requires explicit origins")
+        for origin in value:
+            try:
+                url = urlsplit(origin)
+                valid = (
+                    url.scheme in {"http", "https"}
+                    and bool(url.hostname)
+                    and url.username is None
+                    and url.port != 0
+                    and origin == f"{url.scheme}://{url.netloc}"
+                    and not any(char.isspace() or char in "*\\%" for char in origin)
+                    and not url.netloc.endswith(":")
+                )
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError("CORS requires explicit HTTP or HTTPS origins with valid ports")
         return value
 
 

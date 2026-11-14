@@ -51,17 +51,16 @@ def throttle(db: Session, key: str, limit: int) -> None:
         raise HTTPException(429, "Too many attempts. Try again in 15 minutes.")
 
 
-def authenticate(db: Session, request: Request) -> tuple[User, AuthSession]:
+def authenticate(db: Session, request: Request, *, lock: bool = False) -> tuple[User, AuthSession]:
     token = request.cookies.get(request.app.state.settings.cookie_name, "")
     if not token or len(token) > 128:
         raise HTTPException(401, "Please log in to continue.")
-    session = db.scalar(
-        select(AuthSession).where(
-            AuthSession.token_digest == digest(token),
-            AuthSession.revoked_at.is_(None),
-            AuthSession.expires_at > now(),
-        )
+    query = select(AuthSession).where(
+        AuthSession.token_digest == digest(token),
+        AuthSession.revoked_at.is_(None),
+        AuthSession.expires_at > now(),
     )
+    session = db.scalar(query.with_for_update(read=True) if lock else query)
     if session is None:
         raise HTTPException(401, "Please log in to continue.")
     user = db.get(User, session.user_id)

@@ -1,0 +1,24 @@
+# Layer over docker-compose.yml behind an HTTPS reverse proxy.
+services:
+  db:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a unique PostgreSQL password}
+  migrate: &api_runtime
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ATLAS_ENVIRONMENT: production
+      ATLAS_COOKIE_SECURE: "true"
+  api: *api_runtime
+  worker: *api_runtime
+  recovery: *api_runtime
+  indexer: *api_runtime
+  research-worker: *api_runtime
+  web:
+    build:
+      target: production
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set the public HTTPS API URL}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

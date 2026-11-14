@@ -233,6 +233,7 @@ def test_production_cookie_and_simple_request_rejected(context):
         environment="production",
         cookie_secure=True,
         cors_origins=["https://atlas.example"],
+        database_url="postgresql+psycopg://atlas:fixture-password@db/atlas",
     )
     production = create_app(settings)
     production.state.engine.dispose()
@@ -272,3 +273,30 @@ def test_throttle_window_recovers(context):
         counter.window_start = now() - timedelta(minutes=16)
     db.commit()
     assert register(client).status_code == 201
+
+
+def test_concurrent_address_throttle_is_shared_and_ignores_forwarded_headers(engine):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from atlas_api.security import throttle
+
+    with Session(engine) as db:
+        for _ in range(99):
+            throttle(db, "address:testclient", 100)
+    barrier = Barrier(2, timeout=10)
+
+    def attempt(number):
+        app = create_app(Settings(_env_file=None, environment="test"))
+        app.state.engine.dispose()
+        app.state.engine = engine
+        with TestClient(app) as client:
+            barrier.wait()
+            response = client.post(
+                "/auth/login", headers={**HEADERS, "X-Forwarded-For": f"192.0.2.{number}"},
+                json={"email": f"unknown-{number}@example.com", "password": PASSWORD},
+            )
+            return response.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(attempt, [1, 2])) == [401, 429]

@@ -49,5 +49,33 @@ def test_production_requires_secure_cookie():
         environment="production",
         cookie_secure=True,
         cors_origins=["https://atlas.example"],
+        database_url="postgresql+psycopg://atlas:fixture-password@db/atlas",
     )
     assert settings.cookie_name == "__Host-atlas_session"
+
+
+@pytest.mark.parametrize("credentials", ["atlas", "atlas:atlas_local", "atlas:%61tlas_local"])
+def test_production_rejects_missing_or_development_database_password(credentials):
+    with pytest.raises(ValidationError, match="Production requires a PostgreSQL password"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            cookie_secure=True,
+            cors_origins=["https://atlas.example"],
+            database_url=f"postgresql+psycopg://{credentials}@db/atlas",
+        )
+
+@pytest.mark.parametrize("origin", [
+    "https://*", "https://:443", "https://atlas.example:wrong",
+    "https://atlas.example:65536", "https://atlas.example?",
+    "https://atlas.example#", "https://atlas.example\\evil.example",
+])
+def test_malformed_origins_are_rejected(origin):
+    with pytest.raises(ValidationError, match="explicit HTTP or HTTPS origins"):
+        Settings(_env_file=None, cors_origins=[origin])
+
+
+def test_settings_errors_hide_input_values():
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None, database_url="bad://private-credential-marker")
+    assert "private-credential-marker" not in str(error.value)

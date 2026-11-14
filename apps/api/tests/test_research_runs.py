@@ -2,9 +2,12 @@
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 from uuid import UUID, uuid4
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
@@ -18,9 +21,10 @@ from atlas_api import indexing
 from atlas_api.config import Settings
 from atlas_api.llm_provider import GenerationError
 from atlas_api.models import Membership, User, now
+from atlas_api.research_contracts import Plan
 from atlas_api.research_models import ResearchLease, ResearchRun
 from atlas_api.research_store import claim_next
-from atlas_api.research_workflow import process_run, validate_plan, validate_report
+from atlas_api.research_workflow import generate, process_run, validate_plan, validate_report
 from atlas_api.retrieval import Passage
 
 
@@ -304,3 +308,113 @@ def test_rejects_a_quote_outside_the_supplied_excerpt():
     with pytest.raises(GenerationError, match="invalid_citations"):
         validate_report(json.dumps({"outcome": "grounded", "answer": [claim],
                                     "findings": [claim], "gaps": []}), [evidence])
+
+def test_concurrent_claim_has_one_winner_and_cancel_is_durable(research):
+    client, engine, base, selected, _ = research
+    provider = Provider()
+    run = start(client, base, selected)
+    barrier = Barrier(2, timeout=10)
+
+    def compete():
+        barrier.wait()
+        return claim_next(engine, provider.identity())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: compete(), range(2)))
+    assert results.count(run) == 1 and results.count(None) == 1
+    # Closing another browser's connection cannot affect the durable worker claim.
+    with TestClient(client.app) as observer:
+        observer.cookies.update(client.cookies)
+        assert observer.get(f"{base}/{run}").json()["status"] == "planning"
+    with Session(engine) as db:
+        assert db.get(ResearchLease, run) is not None
+    assert client.post(f"{base}/{run}/cancel", headers=HEADERS, json={}).status_code == 200
+    work(client, engine, run, provider)
+    with Session(engine) as db:
+        assert db.get(ResearchLease, run) is None
+        assert db.get(ResearchRun, run).report is None
+    following = start(client, base, selected)
+    assert claim_next(engine, provider.identity()) == following
+
+def test_disconnect_during_submission_keeps_research_run(research):
+    from uuid import uuid4
+
+    from sqlalchemy import select
+
+    client, engine, base, selected, _ = research
+    request_id = uuid4()
+    payload = json.dumps({
+        "request_id": str(request_id),
+        "source_ids": selected,
+        "question": "Compare the coastal gate opening policy and patrol procedures.",
+    }).encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": base,
+        "root_path": "",
+        "query_string": b"",
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"cookie", b"; ".join(
+                f"{name}={value}".encode() for name, value in client.cookies.items()
+            )),
+            *((name.lower().encode(), value.encode()) for name, value in HEADERS.items()),
+        ],
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+    }
+    body_delivered = False
+
+    async def receive():
+        nonlocal body_delivered
+        if body_delivered:
+            return {"type": "http.disconnect"}
+        body_delivered = True
+        return {"type": "http.request", "body": payload, "more_body": False}
+
+    async def send(message):
+        assert message["type"] == "http.response.start"
+        assert message["status"] == 202
+        raise BrokenPipeError("submission client disconnected")
+
+    with pytest.raises(BrokenPipeError):
+        asyncio.run(client.app(scope, receive, send))
+
+    with Session(engine) as db:
+        run = db.scalars(select(ResearchRun).where(ResearchRun.request_id == request_id)).one()
+        assert run.status == "queued"
+        run_id = run.id
+
+    retry = client.post(base, headers=HEADERS, json=json.loads(payload))
+    assert retry.status_code == 202 and retry.json()["id"] == str(run_id)
+    provider = Provider()
+    assert claim_next(engine, provider.identity()) == run_id
+    work(client, engine, run_id, provider)
+    assert client.get(f"{base}/{run_id}").json()["status"] == "completed"
+
+def test_research_generation_enforces_total_timeout_and_closes_stream():
+    closed = False
+
+    class SlowProvider:
+        async def stream(self, messages, result, **kwargs):
+            nonlocal closed
+            try:
+                while True:
+                    await anyio.sleep(0.01)
+                    yield " "
+            finally:
+                closed = True
+
+    settings = Settings(_env_file=None).model_copy(update={"llm_timeout_seconds": 0.05})
+
+    async def check():
+        with anyio.fail_after(2):
+            with pytest.raises(GenerationError, match="model_unavailable"):
+                await generate(SlowProvider(), settings, "Plan", {}, Plan, 128)
+
+    asyncio.run(check())
+    assert closed

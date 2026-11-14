@@ -1,6 +1,5 @@
 """Authorized candidates, reciprocal-rank fusion and optional bounded reranking."""
 
-import re
 import unicodedata
 from collections.abc import Callable
 from uuid import UUID
@@ -9,7 +8,7 @@ from sqlalchemy import Engine, and_, func, literal_column, or_, select, text
 from sqlalchemy.orm import Session
 
 from atlas_api.embedding_models import ChunkEmbedding, SourceIndex
-from atlas_api.embedding_profile import validate_query_text
+from atlas_api.embedding_profile import asks_about_lost_updates, validate_query_text
 from atlas_api.indexing import PROFILE_ID
 from atlas_api.models import Membership
 from atlas_api.rerank_profile import MAX_CANDIDATES
@@ -20,8 +19,6 @@ from atlas_api.telemetry import count, operation
 
 CHANNEL_LIMIT = 32
 RRF_K = 60
-OVERWRITE = re.compile(r"\boverwrit(?:e[sn]?|ing|ten)\b", re.I)
-PREVENTION = re.compile(r"\b(?:prevent|avoid|stop|accident\w*|concurrent\w*)\b", re.I)
 
 
 def _passage(source: Source, chunk: SourceChunk, distance: float) -> Passage:
@@ -45,12 +42,7 @@ def lexical_query(query: str) -> str:
     normalized = " ".join(unicodedata.normalize("NFKC", validate_query_text(query)).split())
     # Keep explicit search syntax intact. Natural-language questions may use
     # everyday wording for the concurrency problem described by either phrase.
-    if (
-        normalized.endswith("?")
-        and not re.search(r'"|\bOR\b|(?:^|\s)-\S', normalized)
-        and OVERWRITE.search(normalized)
-        and PREVENTION.search(normalized)
-    ):
+    if asks_about_lost_updates(normalized):
         return f'{normalized} OR "lost update" OR "accidental overwrites"'
     return normalized
 

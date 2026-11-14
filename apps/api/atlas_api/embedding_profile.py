@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import re
+import unicodedata
 from dataclasses import asdict, dataclass
 
 
@@ -27,6 +29,17 @@ MAX_CHUNK_CHARS = 4000
 MAX_QUERY_CHARS = 500
 MAX_ATTEMPTS = 5
 JOB_SECONDS = 90
+OVERWRITE = re.compile(r"\boverwrit(?:e[sn]?|ing|ten)\b", re.I)
+PREVENTION = re.compile(r"\b(?:prevent|avoid|stop|accident\w*|concurrent\w*)\b", re.I)
+
+
+def asks_about_lost_updates(query: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", query).strip()
+    return (
+        normalized.endswith("?")
+        and not re.search(r'"|\bOR\b|(?:^|\s)-\S', normalized)
+        and bool(OVERWRITE.search(normalized) and PREVENTION.search(normalized))
+    )
 
 
 class QueryTooLong(Exception):

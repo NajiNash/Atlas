@@ -89,3 +89,7 @@ $env:ATLAS_RESEARCH_E2E_STACK_ID = '<same disposable stack UUID>'
 $env:ATLAS_REAL_RESEARCH_E2E = '1'
 npm run test:e2e -- --workers=1 research-runs.spec.ts
 ```
+
+Planning and synthesis each respect the configured model timeout as a wall-clock
+limit. The run deadline continues to cover queue wait and execution. A timed-out
+model stream closes before the worker releases the shared inference lease.

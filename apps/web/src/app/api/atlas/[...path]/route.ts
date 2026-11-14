@@ -27,6 +27,7 @@ function allowed(route: string, method: string): boolean {
   switch (method) {
     case "GET":
       return (
+        route === "ready" ||
         route === "auth/me" ||
         route === "workspaces" ||
         route === "test/research-stack" ||

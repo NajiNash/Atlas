@@ -33,6 +33,30 @@ sources volumes attached. Avoid editing job state manually.
 
 M10 uses the existing schema, session cookies, and provider configuration.
 
+## Production Compose configuration
+
+Layer `infra/compose.production.yml` over `docker-compose.yml` for a
+single-host installation behind an HTTPS reverse proxy. The overlay enables
+Secure cookies, removes the host PostgreSQL port, and runs the API, migration,
+and workers without Linux capabilities or privilege escalation. Set
+`POSTGRES_PASSWORD` to a unique URL-safe secret and set `ATLAS_CORS_ORIGINS`
+to the public HTTPS origin before starting. Production startup rejects a
+missing database password or the development password. For an existing
+database, rotate the database role password before changing Compose settings.
+Set `NEXT_PUBLIC_API_URL` to the public HTTPS origin followed by
+`/api/atlas`. The overlay builds the standalone Next.js server. Forward the
+public origin to the web service on port 3000, including requests under
+`/api/atlas`. That route forwards allowed requests to the private API.
+Keep ports 3000 and 8000 on loopback. Configure the proxy to stream chat
+responses and allow the configured upload size.
+
+```sh
+docker compose -f docker-compose.yml -f infra/compose.production.yml --profile llm up --build -d
+```
+
+Install the required model weights using the setup steps in the README.
+Verify health, backups, and restore on the target host before opening access.
+
 ## API image maintenance
 
 The API image uses Debian trixie, applies the zlib security update during

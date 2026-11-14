@@ -233,6 +233,7 @@ def test_production_cookie_and_simple_request_rejected(context):
         environment="production",
         cookie_secure=True,
         cors_origins=["https://atlas.example"],
+        database_url="postgresql+psycopg://atlas:fixture-password@db/atlas",
     )
     production = create_app(settings)
     production.state.engine.dispose()

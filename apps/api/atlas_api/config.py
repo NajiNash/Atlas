@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 
 class Settings(BaseSettings):
@@ -72,6 +74,13 @@ class Settings(BaseSettings):
             not self.cookie_secure or any(not x.startswith("https://") for x in self.cors_origins)
         ):
             raise ValueError("Production requires Secure cookies and HTTPS origins")
+        if self.environment == "production":
+            try:
+                password = make_url(self.database_url).password
+            except (ArgumentError, ValueError):
+                raise ValueError("Production requires a valid PostgreSQL URL") from None
+            if not password or password == "atlas_local":
+                raise ValueError("Production requires a PostgreSQL password other than atlas_local")
         return self
 
     @field_validator("database_url")

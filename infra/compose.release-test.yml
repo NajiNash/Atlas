@@ -1,0 +1,3 @@
+services:
+  api:
+    command: ["python", "tests/chat_fixture_api.py"]

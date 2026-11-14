@@ -1,0 +1,19 @@
+services:
+  db:
+    build: !reset null
+    image: ${ATLAS_DB_IMAGE:?Set by the release manifest}
+  migrate: &api
+    build: !reset null
+    image: ${ATLAS_API_IMAGE:?Set by the release manifest}
+  api: *api
+  worker: *api
+  recovery: *api
+  indexer: *api
+  research-worker: *api
+  embedding: &inference
+    build: !reset null
+    image: ${ATLAS_INFERENCE_IMAGE:?Set by the release manifest}
+  reranker: *inference
+  web:
+    build: !reset null
+    image: ${ATLAS_WEB_IMAGE:?Set by the release manifest}

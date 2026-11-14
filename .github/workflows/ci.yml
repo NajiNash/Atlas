@@ -8,6 +8,7 @@ jobs:
   web:
     runs-on: ubuntu-latest
     env:
+      COMPOSE_PROJECT_NAME: atlas-ci-${{ github.run_id }}-${{ github.run_attempt }}
       ATLAS_TEST_MODEL_CACHE: ${{ github.workspace }}/.tmp/ci-model-cache
       COMPOSE_FILE: docker-compose.yml:infra/compose.ingestion-test.yml:infra/compose.ci.yml:infra/compose.chat-test.yml
     steps:
@@ -39,7 +40,8 @@ jobs:
           sudo chown -R 1000:1000 "$ATLAS_TEST_MODEL_CACHE"
           docker compose up --build -d --wait --wait-timeout 300 api worker recovery indexer
       - run: docker compose run --rm --no-deps -e HF_HUB_OFFLINE=1 embedding python -m inference.evaluate
-      - run: npm run test:e2e
+      - name: Browser integration with real embeddings and fixture chat
+        run: npm run test:e2e
         env:
           ATLAS_INTEGRATION: "1"
           ATLAS_INGESTION_E2E: "1"
@@ -48,6 +50,9 @@ jobs:
       - run: node --experimental-strip-types apps/web/e2e/check-search-restart.mjs
       - run: docker compose logs --tail 100 api db worker recovery redis embedding indexer
         if: failure()
+      - name: Remove integration project
+        if: always()
+        run: docker compose down --volumes --remove-orphans
       - name: Return cache ownership to the runner
         if: always()
         run: |
@@ -96,7 +101,8 @@ jobs:
           cache-dependency-path: apps/api/requirements.lock
       - run: pip install -r requirements.lock
       - run: pip install --no-deps -e .
-      - run: ruff check .
+      - run: ruff check . ../../infra/release
+      - run: python -m unittest discover -s ../../infra/release
       - run: pytest
       - name: Run deterministic M08 evaluation
         env:

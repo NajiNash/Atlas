@@ -1,0 +1,115 @@
+name: Atlas release
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full SHA of a reviewed main commit with successful Atlas quality CI
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: atlas-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Verify the requested main revision and its push CI
+        env:
+          SHA: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)" =~ ^(ahead|identical)$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$SHA" --jq '.workflow_runs[0] | select(.conclusion == "success") | .id')
+          test -n "$run"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '[.jobs[] | select(.conclusion == "success") | .name] | sort | join(",")' | grep -x api,web
+  candidate:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Publish candidate images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          python3 infra/release/build.py "ghcr.io/${GITHUB_REPOSITORY,,}" "$RUNNER_TEMP/candidate.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-image-digests
+          path: ${{ runner.temp }}/candidate.json
+          if-no-files-found: error
+  acceptance:
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PROJECT: atlas-release-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate-image-digests
+          path: ${{ runner.temp }}
+      - name: Rehearse deployment using candidate digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          umask 077
+          printf 'POSTGRES_PASSWORD=%s\nATLAS_CORS_ORIGINS=["https://atlas-one.test","https://atlas-two.test"]\n' "$(openssl rand -hex 24)" > "$RUNNER_TEMP/atlas.env"
+          python3 infra/release/deploy.py "$RUNNER_TEMP/candidate.json" --project "$PROJECT" --env-file "$RUNNER_TEMP/atlas.env" --state "$RUNNER_TEMP/state"
+          python3 infra/release/smoke.py "$RUNNER_TEMP/candidate.json" --project "$PROJECT" --env-file "$RUNNER_TEMP/atlas.env"
+          export NEXT_PUBLIC_API_URL=/api/atlas
+          for role in API DB INFERENCE WEB; do
+            key="ATLAS_${role}_IMAGE"
+            value=$(jq -er --arg role "${role,,}" '.images[$role]' "$RUNNER_TEMP/candidate.json")
+            export "$key=$value"
+          done
+          docker compose --project-name "$PROJECT" --env-file "$RUNNER_TEMP/atlas.env" \
+            -f docker-compose.yml -f infra/compose.production.yml -f infra/compose.release.yml \
+            -f infra/compose.release-test.yml up -d --no-build --no-deps --wait --wait-timeout 90 api
+          python3 infra/release/smoke.py "$RUNNER_TEMP/candidate.json" --project "$PROJECT" --env-file "$RUNNER_TEMP/atlas.env" --fixture-chat
+      - name: Capture sanitized status
+        if: failure()
+        run: docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}} {{.Status}}' | tee "$RUNNER_TEMP/release-status.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: release-diagnostics
+          path: ${{ runner.temp }}/release-status.txt
+      - name: Remove acceptance resources
+        if: always()
+        run: |
+          for resource in container network volume; do
+            docker "$resource" ls -q --filter "label=com.docker.compose.project=$PROJECT" |
+              xargs -r docker "$resource" rm $(if [ "$resource" = container ]; then echo -f; fi)
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: atlas-release-manifest
+          path: ${{ runner.temp }}/candidate.json
+          if-no-files-found: error

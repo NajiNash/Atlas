@@ -68,6 +68,7 @@ Delete volumes only for the fresh project named by these commands.
 The checked-in manifest records the expected RFC HTML SHA-256 and its extraction and
 chunking settings. The runner verifies the local bytes before registration, publishes
 the extracted RFC using Atlas's ingestion code, and lets the normal indexer embed it.
+The runner allows up to 10 minutes for fixture indexing on CPU-only stacks.
 Synthetic sources use ordinary PDF upload. Evidence IDs use fixture name and zero-based
 chunk ordinal, such as `rfc:284`. UUIDs are resolved against the actual authorized
 excerpts within that run.

@@ -32,6 +32,8 @@ from atlas_api.source_text import chunk_text
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from pdf_fixture import pdf_bytes  # noqa: E402
 
+FIXTURE_INDEX_TIMEOUT_SECONDS = 600
+
 
 class EvaluationError(Exception):
     """A safe failure category for the report."""
@@ -160,7 +162,7 @@ class Live:
                 },
             )
             self.ids[key] = UUID(result["id"])
-        deadline = monotonic() + 310
+        deadline = monotonic() + FIXTURE_INDEX_TIMEOUT_SECONDS
         pending = set(self.ids.values())
         while pending and monotonic() < deadline:
             for source_id in tuple(pending):

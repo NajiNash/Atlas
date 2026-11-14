@@ -433,6 +433,14 @@ def test_live_rfc_setup_publishes_frozen_html(dataset, context, tmp_path, monkey
     # The test engine already points to an isolated schema. Keep the real API identity check.
     monkeypatch.setattr(live, "verify", lambda: verify_target(client, stack_id))
     request = live.request
+    clock = 0
+    monkeypatch.setattr("scripts.m08_live.monotonic", lambda: clock)
+
+    def wait_for_index(_seconds):
+        nonlocal clock
+        clock += 311
+
+    monkeypatch.setattr("scripts.m08_live.sleep", wait_for_index)
 
     def request_with_indexer(method, path, **kwargs):
         if method == "GET" and "/sources/" in path:
@@ -441,12 +449,15 @@ def test_live_rfc_setup_publishes_frozen_html(dataset, context, tmp_path, monkey
                 source = db.get(Source, source_id)
                 assert source.status == "ready"
                 assert source.chunk_count == 1
+            if clock == 0:
+                return request(method, path, **kwargs)
             indexing.reconcile(engine, delivery)
             indexing.process(engine, Encoder(), source_id, 1)
         return request(method, path, **kwargs)
 
     monkeypatch.setattr(live, "request", request_with_indexer)
     live.setup({"rfc"})
+    assert clock == 311
     evidence, = live.live.values()
     assert evidence["evidence_id"] == "rfc:0"
     assert evidence["text"] == "Cache validators."

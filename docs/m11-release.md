@@ -53,10 +53,12 @@ volumes can be reconstructed using the pinned weights. Preserve observability
 volumes separately if retaining historical metrics and traces matters.
 
 The candidate migration always runs in a fresh one-shot container. A failed
-pull leaves the active services running. Migration, startup or readiness
-failure returns nonzero. If the database revision still matches the previous
-manifest, deployment attempts to restart the previous image digests. Preserve
-the backup if it reports that database restore is required. Use a single state
+pull leaves the active services running. If migration, startup, readiness, or
+writing the verified release to `current.json` fails, deployment stops the
+candidate application services and returns nonzero. If the database revision
+still matches the previous manifest, deployment attempts to restart the previous
+image digests. Preserve the backup if deployment reports that database restore
+is required. Use a single state
 directory per target and keep its current manifest when moving operators.
 
 ## Roll back and restore

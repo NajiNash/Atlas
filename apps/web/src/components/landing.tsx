@@ -179,7 +179,7 @@ export function Landing() {
           BACK TO TOP ↑
         </a>
         <div className="footer-bottom mono">
-          <span>© {new Date().getFullYear()} ATLAS / MILESTONE 01</span>
+          <span>© {new Date().getFullYear()} ATLAS</span>
           <span>BUILT WITH INTENTION. STILL EXPLORING.</span>
         </div>
       </footer>

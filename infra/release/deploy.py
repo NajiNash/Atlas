@@ -412,6 +412,10 @@ def rollout(args, state, release, target):
             "reranker",
             "web",
         )
+        try:
+            save(current_path, release)
+        except OSError as error:
+            raise ReleaseError("Could not save the current release manifest") from error
     except ReleaseError:
         target.call(
             "Could not stop failed candidate",
@@ -444,7 +448,6 @@ def rollout(args, state, release, target):
             except ReleaseError as error:
                 print(f"Automatic recovery stopped: {error}", file=sys.stderr)
         raise
-    save(current_path, release)
     print("Release passed migration, database revision and web proxy readiness", flush=True)
 
 

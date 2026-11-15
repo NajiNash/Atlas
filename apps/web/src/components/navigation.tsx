@@ -12,8 +12,6 @@ export function Navigation() {
         <nav className="desktop-nav" aria-label="Main navigation">
           <a href="#approach">The approach</a>
           <a href="#possibilities">Possibilities</a>
-          <span className="nav-divider" />
-          <span className="mono nav-edition">MILESTONE 01</span>
         </nav>
         <Link className="button button-small desktop-cta" href="/workspace">
           Explore workspace <ArrowUpRight size={15} />

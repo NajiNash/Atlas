@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from deploy import IMAGE_GROUPS, PLATFORM, ReleaseError, deploy, manifest, project_lock
+from deploy import IMAGE_GROUPS, PLATFORM, ReleaseError, deploy, manifest, project_lock, save
 
 
 class ReleaseTests(unittest.TestCase):
@@ -100,6 +100,68 @@ class ReleaseTests(unittest.TestCase):
             previous.start.assert_called_once_with(self.args)
             candidate.start.assert_not_called()
             self.assertEqual(manifest(self.state / "current.json"), self.current)
+
+    def test_current_manifest_publication_participates_in_rollout(self):
+        for write_fails, schema_changes in ((True, False), (True, True), (False, False)):
+            with (
+                self.subTest(write_fails=write_fails, schema_changes=schema_changes),
+                patch("deploy.Compose") as compose,
+                patch("deploy.run") as run,
+            ):
+                current_path = self.state / "current.json"
+                save(current_path, self.current)
+                release = dict(self.candidate)
+                if schema_changes:
+                    release["schema"] = "0013_next"
+                save(self.args.manifest, release)
+                candidate, previous = Mock(), Mock()
+                compose.side_effect = [candidate, previous]
+                run.return_value = subprocess.CompletedProcess([], 0, stdout=b"atlas-db")
+                candidate.call.return_value = b"atlas-api"
+                candidate.revision.return_value = release["schema"]
+                previous.revision.return_value = self.current["schema"]
+
+                def publish(
+                    path,
+                    value,
+                    current_path=current_path,
+                    candidate=candidate,
+                    write_fails=write_fails,
+                ):
+                    if path == current_path:
+                        candidate.verify_running.assert_called_once()
+                        if write_fails:
+                            raise OSError("disk full")
+                    save(path, value)
+
+                with patch("deploy.save", side_effect=publish), patch("sys.stderr") as stderr:
+                    if write_fails:
+                        with self.assertRaisesRegex(ReleaseError, "Could not save"):
+                            deploy(self.args, self.state)
+                        candidate.call.assert_called_with(
+                            "Could not stop failed candidate",
+                            "stop",
+                            "web",
+                            "api",
+                            "worker",
+                            "indexer",
+                            "recovery",
+                            "research-worker",
+                        )
+                        self.assertEqual(manifest(current_path), self.current)
+                        if schema_changes:
+                            previous.start.assert_not_called()
+                            stderr.write.assert_any_call(
+                                "Automatic recovery stopped: Database restore required"
+                            )
+                        else:
+                            previous.start.assert_called_once_with(self.args)
+                    else:
+                        deploy(self.args, self.state)
+                        self.assertEqual(manifest(current_path), release)
+                        previous.start.assert_not_called()
+                        commands = [call.args[1] for call in candidate.call.call_args_list]
+                        self.assertNotIn("stop", commands)
 
     def test_project_lock_conflict_does_not_release_owner_lock(self):
         env = {}

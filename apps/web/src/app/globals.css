@@ -147,15 +147,6 @@ p {
 .desktop-nav a:hover {
   color: var(--accent);
 }
-.nav-divider {
-  width: 1px;
-  height: 17px;
-  background: var(--line);
-}
-.nav-edition {
-  color: var(--muted);
-  font-size: 9px;
-}
 .button {
   display: inline-flex;
   align-items: center;
@@ -1179,10 +1170,6 @@ p {
   }
   .desktop-nav {
     gap: 20px;
-  }
-  .nav-divider,
-  .nav-edition {
-    display: none;
   }
 }
 @media (max-width: 760px) {

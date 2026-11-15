@@ -199,3 +199,13 @@ the same immutable digests, then expose the accepted manifest. Deployment backs
 up PostgreSQL and source files at a quiescent boundary and runs a fresh migration
 before verifying revision, images, and readiness. Image rollback depends on
 schema compatibility. A changed schema may require a separate tested restore.
+
+Implementation entry points include the [Next.js allowlist](../apps/web/src/app/api/atlas/%5B...path%5D/route.ts),
+[source submission](../apps/api/atlas_api/source_routes.py),
+[extraction publication](../apps/api/atlas_api/ingestion_jobs.py),
+[index checkpoints](../apps/api/atlas_api/indexing.py),
+[hybrid retrieval](../apps/api/atlas_api/hybrid_retrieval.py),
+[streaming chat](../apps/api/atlas_api/chat_service.py),
+[Research admission and leases](../apps/api/atlas_api/research_store.py),
+[Research execution](../apps/api/atlas_api/research_workflow.py), and the
+[M11 deploy tool](../infra/release/deploy.py).

@@ -86,3 +86,59 @@ to the reranking trace and compare its span with `query_embedding` and
 `candidate_search_fusion`. The fallback is implemented by
 `atlas_api/hybrid_retrieval.py` in `rerank()`. It retains RRF ordering
 and the same scope. See the [demo walkthrough](m12-demo.md).
+
+## Initial live rehearsal
+
+The [compact baseline](evaluations/m12-initial-baseline.json) records a local
+run based on `dc324ac` with the M12 harness in the working tree, on a Core
+i5-13420H running Docker Linux with 12 logical CPUs and 7.58 GiB assigned to
+its VM. Qwen 3.5 4B Q4_K_M ran with four CPUs and the pinned digest. The BGE
+embedding and MiniLM services were CPU-limited separately by Compose. No
+Qwen-specific warm-up was issued.
+
+| Measurement | Observed |
+| --- | --- |
+| Fresh PDF upload acceptance to indexed | 5.46 and 7.51 s for 4,622 and 744 bytes, one chunk each |
+| Semantic retrieval | 4/4 quality checks, 61 ms median |
+| Hybrid retrieval | 4/4 quality checks, 70 ms median |
+| Full reranked API search | 4/4 quality checks, 1.86 s median |
+| Focused 304 chat, first local generation | 91.15 s first delta, 104.99 s stream |
+| Broad three-insight chat, later request | 40.17 s first delta, 127.71 s stream |
+| Research cancellation | Accepted and verified cancelled in 0.14 s |
+| Research report | Polling observed HTTP 503, while the worker recorded model unavailable |
+
+The two exact RFC answers passed M08 scoring. Both citation sets resolved
+through fresh reads of history and live excerpts. The four retrieval cases
+use M08 relevance labels. No ungraded timing query is included. These
+single-run generation observations should be read independently.
+
+Generation is the largest user-visible delay observed here. The 60–70 ms
+median embedding-plus-database paths and the roughly two-second reranked
+endpoint were much shorter than the chat streams. The broad pipeline makes
+separate structured calls for subtasks. The measured gap includes model
+runtime, API work, and provider/network overhead. It does not establish a
+per-stage breakdown. The Research failure occurred as concurrent disposable
+services and local checks increased load. No matched experiment establishes
+the cause, so the failure is retained in the baseline. There is no
+before/after performance claim and no change to safety limits or timeouts.
+
+### Run the live browser checks serially
+
+After the benchmark exits with `-KeepStack`, use its printed project and web
+port. The test explicitly checks the API marker before it creates an account.
+Do not launch this concurrently with the benchmark because the model slot is shared.
+
+```powershell
+$project = 'atlas-m12-REPLACE-WITH-PRINTED-ID'
+$env:ATLAS_E2E_BASE_URL = 'http://localhost:13142'
+$env:ATLAS_RESEARCH_E2E_STACK_ID = (docker exec "$project-api-1" printenv ATLAS_RESEARCH_E2E_STACK_ID).Trim()
+$env:ATLAS_M12_RFC_E2E = '1'
+$env:ATLAS_REAL_RESEARCH_E2E = '1'
+Push-Location apps/web
+try {
+    node ../../node_modules/@playwright/test/cli.js test --project=desktop --workers=1 real-html-overview.spec.ts research-runs.spec.ts
+} finally { Pop-Location }
+```
+
+Install project dependencies with `npm ci` and Chromium with
+`npx playwright install chromium` before the browser run.

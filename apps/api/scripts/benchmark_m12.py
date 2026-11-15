@@ -358,7 +358,18 @@ def execute(args, dataset, report):
                     else [row.get("reason", "index_not_observed")],
                 }
             )
-        live.close()
+        try:
+            live.close()
+        except Exception as error:
+            rows.append(
+                {
+                    "case": "workspace-cleanup",
+                    "stage": "cleanup",
+                    "passed": False,
+                    "seconds": None,
+                    "reasons": [safe_reason(error)],
+                }
+            )
 
 
 def main():

@@ -11,7 +11,7 @@ services:
       - "127.0.0.1:${ATLAS_M08_API_PORT:-8018}:8000"
   worker:
     environment:
-      ATLAS_CHUNK_CHARS: "4000"
+      ATLAS_CHUNK_CHARS: ${ATLAS_M08_WORKER_CHUNK_CHARS:-4000}
   ollama:
     cpus: ${ATLAS_M08_OLLAMA_CPUS:-2}
   web:

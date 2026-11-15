@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { browserOrigin } from "./e2e/test-origin";
 
-if (process.env.ATLAS_REAL_RESEARCH_E2E) {
+if (process.env.ATLAS_REAL_RESEARCH_E2E || process.env.ATLAS_M12_RFC_E2E) {
   const origin = URL.parse(process.env.ATLAS_E2E_BASE_URL ?? "");
   if (!origin || origin.protocol !== "http:" ||
       !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname) ||

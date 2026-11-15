@@ -211,9 +211,14 @@ def control_observation(case: dict, fixture: list, dataset: dict) -> tuple[dict,
     }, {entry["chunk_id"]: entry for entry in live.values()}
 
 
-def verify_behavior_target(database_url: str, redis_url: str) -> None:
-    postgres_id = os.environ.get("ATLAS_M08_POSTGRES_ID", "")
-    redis_id = os.environ.get("ATLAS_M08_REDIS_ID", "")
+def verify_behavior_target(
+    database_url: str, redis_url: str, *, postgres_id: str | None = None,
+    redis_id: str | None = None,
+) -> None:
+    if postgres_id is None:
+        postgres_id = os.environ.get("ATLAS_M08_POSTGRES_ID", "")
+    if redis_id is None:
+        redis_id = os.environ.get("ATLAS_M08_REDIS_ID", "")
     if not re.fullmatch(r"[0-9]{1,20}", postgres_id) or not re.fullmatch(r"[a-f0-9]{40}", redis_id):
         raise EvaluationError("disposable_behavior_identity_required")
     try:

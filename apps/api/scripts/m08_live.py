@@ -39,11 +39,12 @@ class EvaluationError(Exception):
     """A safe failure category for the report."""
 
 
-def check_origin(value: str, *, proxy: bool = False) -> None:
+def check_origin(value: str, *, proxy: bool = False, compose_host: str | None = None) -> None:
     url = urlsplit(value)
     if (
         url.scheme != "http"
-        or url.hostname not in {"localhost", "127.0.0.1", "::1"}
+        or (url.hostname not in {"localhost", "127.0.0.1", "::1"}
+            and (not compose_host or url.hostname != compose_host))
         or not url.port
         or url.username
         or url.password
@@ -65,8 +66,9 @@ def verify_target(client: httpx.Client, stack_id: UUID) -> None:
 
 
 class Live:
-    def __init__(self, dataset: dict, url: str, stack_id: UUID, rfc: Path, origin: str):
-        check_origin(url, proxy=True)
+    def __init__(self, dataset: dict, url: str, stack_id: UUID, rfc: Path, origin: str,
+                 *, compose_proxy: bool = False):
+        check_origin(url, proxy=True, compose_host="web" if compose_proxy else None)
         check_origin(origin)
         self.dataset = dataset
         self.settings = get_settings()
@@ -266,7 +268,9 @@ class Live:
             }
         conversation = self.request("POST", self.base + "/conversations", json={})
         body["conversation_id"] = conversation["id"]
+        stream_start = perf_counter()
         first = None
+        stream_first = None
         terminal = None
         stream_error = None
         with self.client.stream("POST", self.base + "/chat/stream", json=body) as response:
@@ -277,11 +281,14 @@ class Live:
                     continue
                 item = json.loads(line[6:])
                 if item["type"] == "delta" and item.get("text", "").strip() and first is None:
-                    first = perf_counter() - start
+                    delta_at = perf_counter()
+                    first = delta_at - start
+                    stream_first = delta_at - stream_start
                 if item["type"] in {"done", "error"}:
                     terminal = item["type"]
                 if item["type"] == "error":
                     stream_error = item.get("code")
+        stream_seconds = perf_counter() - stream_start
         history = self.request("GET", f"{self.base}/conversations/{conversation['id']}")
         turn = history["turns"][-1]
         with Session(self.engine) as db:
@@ -298,6 +305,8 @@ class Live:
             "rerank_status": trace.get("rerank_status"),
             "seconds": perf_counter() - start,
             "first_output_seconds": first,
+            "stream_first_output_seconds": stream_first,
+            "stream_seconds": stream_seconds,
         }
 
     def close(self) -> None:

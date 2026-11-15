@@ -200,3 +200,10 @@ Application trust boundaries and worker recovery are documented in
 ## Releases
 
 See [Atlas release and recovery](docs/m11-release.md) for the digest manifest, production deployment, and rollback.
+
+## Performance and demo
+
+Atlas supports source ingestion, hybrid search, grounded conversations and
+durable Research Runs. See the [architecture](docs/architecture.md), the
+[disposable benchmark](docs/m12-performance.md), and the
+[step-by-step demo](docs/m12-demo.md).

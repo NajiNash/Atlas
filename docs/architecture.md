@@ -2,14 +2,35 @@
 
 ```mermaid
 flowchart LR
-  Browser[Browser: landing / workspace] -->|GET /ready, explicit CORS| API[FastAPI]
-  API -->|SQLAlchemy + psycopg: SELECT 1| DB[(PostgreSQL 17)]
-  Migration[Alembic one-shot service] -->|versioned migrations| DB
-  Next[Next.js App Router] -->|HTML + React assets| Browser
+  Browser -->|HTTPS in production| Web
+  subgraph Host[Single Compose host]
+    Web[Next.js · public entry via TLS proxy]
+    Web -->|Allowlisted same-origin API proxy| API[FastAPI]
+    subgraph Private[Private services and data]
+      PG[(PostgreSQL + pgvector)]
+      Redis[(Redis / RQ)]
+      Workers[Ingestion · indexing · recovery]
+      Research[Research worker]
+      Embed[Embedding service]
+      Rank[MiniLM reranker]
+      Ollama[Ollama / Qwen]
+      Files[(Original PDFs)]
+      Collector[OTel Collector]
+      Metrics[Prometheus]
+      Traces[Tempo]
+      Grafana[Grafana · loopback]
+    end
+    API --> PG & Redis & Embed & Rank & Ollama & Files
+    Workers --> PG & Redis & Files & Embed
+    Research --> PG & Embed & Rank & Ollama
+    API & Workers & Research --> Collector
+    Collector --> Traces
+    Metrics -->|Scrapes| Collector
+    Grafana --> Metrics & Traces
+  end
 ```
-
 ## Request and process boundaries
-Next.js serves both routes; browser-only state is confined to client components. Public product copy and conceptual diagrams distinguish future features from implemented functions. Readiness remains a direct browser request; account and workspace operations use the same-origin Next.js `/api/atlas` route handler, then FastAPI. See [M02 contracts and security design](auth-workspaces.md). The API origin is a public browser URL, configured at frontend build/dev-server time.
+Next.js serves both routes; browser-only state is confined to client components. Public product copy and conceptual diagrams distinguish future features from implemented functions. Release images check readiness through the same-origin Next.js `/api/atlas` route handler. The local default can use a loopback API port directly. Account and workspace operations always pass through the Next.js proxy to FastAPI. See [M02 contracts and security design](auth-workspaces.md). The API origin is a public browser URL, configured at frontend build/dev-server time.
 
 FastAPI is constructed by a factory so tests can inject settings. Pydantic Settings loads `ATLAS_` environment variables, validates a PostgreSQL psycopg URL and explicit CORS origins. SQLAlchemy owns a lazily connecting pool, uses pre-ping and a three-second connection timeout, and disposes it at shutdown. Sync handlers run in FastAPI's thread pool; blocking database work does not run on the async event loop.
 
@@ -36,7 +57,7 @@ The browser polls the saved run through the existing same-origin proxy.
 See [Research Runs](m07-research-runs.md) for persistence and lifecycle details.
 
 ## Operational limits
-Local-only stack with example credentials and loopback ports; public deployment requires a separate security and operations milestone. M03 retries interrupted ingestion. The readiness indicator refreshes on request. Secret management, persistent observability, and database failover are deployment concerns. M02 authentication has conservative shared rate limits; production edge protection remains separate. `SELECT 1` verifies connectivity, not migration currency or domain-level health. Healthcheck timing and failed migration startup behavior are explicit in Compose.
+Development uses example credentials and loopback ports. Production requires explicit HTTPS origins, Secure cookies, unique database credentials, and an operator-managed TLS proxy. See [M11 release and recovery](m11-release.md). M03 retries interrupted ingestion. The readiness indicator refreshes on request. Secret management, persistent observability, and database failover are deployment concerns. M02 authentication has conservative shared rate limits; production edge protection remains separate. `SELECT 1` verifies connectivity, not migration currency or domain-level health. Healthcheck timing and failed migration startup behavior are explicit in Compose.
 
 Windows native database connections use 127.0.0.1 explicitly to avoid IPv6 localhost resolution against an IPv4-only published Docker port. Migrations have a five-second connection timeout; API readiness uses three seconds.
 
@@ -118,3 +139,63 @@ routes these signals through a local Collector to Prometheus and Tempo, with
 Grafana provisioned for both. Durable source and run IDs bridge request and worker
 logs across restarts. [M09 observability](m09-observability.md) describes the
 privacy boundary and timing semantics.
+
+
+## End-to-end flows
+
+```mermaid
+flowchart LR
+  A[PDF or URL submission] --> B[Proxy and FastAPI authorize member]
+  B --> C[Save source row and PDF if applicable]
+  C --> D[RQ delivers fenced extraction attempt]
+  D --> E[Publish ordered excerpts in PostgreSQL]
+  E --> F[Schedule indexing and embed bounded batches]
+  F --> G[Commit vector checkpoints]
+  G --> H[Expose source after indexing completes]
+  R[Recovery reconciles durable job state] -.-> D & F
+```
+
+```mermaid
+flowchart LR
+  A[Search or chat question] --> B[Verify session and workspace scope]
+  B --> C{Chat intent}
+  C -->|Search or focused chat| D[Embed + scoped vector and lexical ranking]
+  D --> E[RRF + MiniLM or fused fallback]
+  C -->|Broad chat| F[Sample substantive excerpts across selected sources]
+  E -->|Search| G[Recheck access and return passages]
+  E & F --> H[Generate with Qwen in the shared slot]
+  H --> I[Validate claim and quotation references before streaming them]
+  I --> J[Recheck authorization and evidence in publication transaction]
+  J --> K[Save turn with chunk references]
+  K --> L[Reload conversation and reopen authorized live excerpt]
+```
+
+```mermaid
+flowchart LR
+  A[Authorized Research Run request] --> B[Commit queued row]
+  B --> C[Claim shared generation slot and durable lease]
+  C --> D[Validate model plan and execute scoped searches]
+  D --> E[Record steps and synthesize from bounded excerpts]
+  E --> F[Validate citations and retry once when invalid]
+  F --> G[Publication transaction rechecks evidence and membership]
+  G --> H[Save report and emit terminal event after commit]
+  H --> I[Browser reloads run and opens cited excerpts]
+  B & C & E --> X[Cancellation fences publication]
+  X --> Y[Worker releases slot after inference exits]
+```
+
+PostgreSQL combines exact-term matching with similarity search while keeping
+workspace predicates in the database. RRF merges ranks without calibrating
+incompatible scores. MiniLM improves ordering at the cost of a separate bounded
+CPU request. When it is unavailable, the fused list still respects source scope.
+A shared generation slot bounds memory and contention. Chat receives a busy
+response when the slot is occupied, while a Research Run can wait durably.
+RQ handles delivery and PostgreSQL holds recovery checkpoints and lease state.
+Source deletion invalidates affected reports and turns using citation and
+context lineage before underlying excerpts disappear.
+
+M11 checks the candidate commit against successful main CI. Build once, verify
+the same immutable digests, then expose the accepted manifest. Deployment backs
+up PostgreSQL and source files at a quiescent boundary and runs a fresh migration
+before verifying revision, images, and readiness. Image rollback depends on
+schema compatibility. A changed schema may require a separate tested restore.

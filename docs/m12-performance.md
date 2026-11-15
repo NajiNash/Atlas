@@ -41,7 +41,7 @@ try {
 } finally { Pop-Location }
 ```
 
-For CPU-only Docker in Bash, use PowerShell 7 via `pwsh -File`, or follow the
+On Windows, Bash can invoke the PowerShell 7 wrapper via `pwsh -File`. On Linux, follow the
 [M08 Compose commands](m08-rag-evaluation.md#real-models) with shell-specific
 environment export and line continuation. The M12 wrapper restores its input
 environment when it exits. It removes only its project containers and networks
@@ -121,6 +121,31 @@ per-stage breakdown. The Research failure occurred as concurrent disposable
 services and local checks increased load. No matched experiment establishes
 the cause, so the failure is retained in the baseline. There is no
 before/after performance claim and no change to safety limits or timeouts.
+
+## Documented entry point rehearsal
+
+The PowerShell entry point ran on the same hardware with a second fresh data
+project and the previously downloaded pinned model weights. Each required
+case passed. The compact JSON contains the per-query outcomes, timing
+boundaries, and both observations. This was a reproduction under different
+background load, so the durations do not establish a speedup.
+
+| Measurement | Observed |
+| --- | --- |
+| Fresh PDF ingestion | 8.34 and 9.39 s, one indexed chunk each |
+| Semantic, hybrid, reranked search | 4/4 each, medians 113 ms, 71 ms, and 2.00 s |
+| Focused chat | 94.41 s first delta, 107.91 s stream |
+| Broad chat | 35.79 s first delta, 103.79 s stream |
+| Cited Research Run | 98.39 s elapsed, 0.93 s queued |
+| Inference contention | Research queued and cancelled, second chat received HTTP 429 |
+| Slot recovery | Next Research Run completed in 69.01 s and reopened its citations |
+| MiniLM outage | Scoped hybrid results in 666 ms with timeout fallback and one fallback event |
+| MiniLM restart | Reranking applied in 333 ms for the synthetic query |
+
+The degradation probe uses a small selected-source corpus. Its durations
+are not directly comparable to the RFC retrieval rows. The RFC was
+checksum-verified and indexed into 491 chunks. The benchmark records an
+unavailable RFC submission duration because it publishes frozen bytes.
 
 ### Run the live browser checks serially
 

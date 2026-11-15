@@ -117,7 +117,12 @@ median embedding-plus-database paths and the roughly two-second reranked
 endpoint were much shorter than the chat streams. The broad pipeline makes
 separate structured calls for subtasks. The measured gap includes model
 runtime, API work, and provider/network overhead. It does not establish a
-per-stage breakdown. The Research failure occurred as concurrent disposable
+per-stage breakdown by itself. Ollama's request log accounted for about
+101 seconds across two focused calls and 127.5 seconds across three broad
+calls in that first run. This includes provider-side queueing, prompt
+processing, and decoding. It identifies the model service as the dominant
+source of elapsed chat time under those conditions. The Research failure
+occurred as concurrent disposable
 services and local checks increased load. No matched experiment establishes
 the cause, so the failure is retained in the baseline. There is no
 before/after performance claim and no change to safety limits or timeouts.

@@ -162,6 +162,11 @@ Do not launch this concurrently with the benchmark because the model slot is sha
 $project = 'atlas-m12-REPLACE-WITH-PRINTED-ID'
 $env:ATLAS_E2E_BASE_URL = 'http://localhost:13142'
 $env:ATLAS_RESEARCH_E2E_STACK_ID = (docker exec "$project-api-1" printenv ATLAS_RESEARCH_E2E_STACK_ID).Trim()
+$env:ATLAS_M08_STACK_ID = $env:ATLAS_RESEARCH_E2E_STACK_ID
+$env:ATLAS_M08_STACK_HEX = $env:ATLAS_M08_STACK_ID.Replace('-', '')
+# Match the RFC benchmark's 1200-character chunks for browser URL ingestion.
+$env:ATLAS_M08_WORKER_CHUNK_CHARS = '1200'
+docker compose -p $project -f docker-compose.yml -f infra/compose.m08.yml up -d --no-deps worker
 $env:ATLAS_M12_RFC_E2E = '1'
 $env:ATLAS_REAL_RESEARCH_E2E = '1'
 Push-Location apps/web

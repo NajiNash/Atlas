@@ -56,8 +56,7 @@ test("real Qwen answers the exact RFC HTML question repeatedly through the resea
     )).json()).indexing?.status, { timeout: 300000 }).toBe("indexed");
     const ready = await (await page.request.get(`${base}/sources/${source.id}`)).json();
     expect(ready.kind).toBe("url");
-    // M08's live stack uses larger ingestion chunks for its synthetic PDF fixture.
-    expect(ready.chunk_count).toBeGreaterThan(m12 ? 100 : 300);
+    expect(ready.chunk_count).toBeGreaterThan(300);
     await library.getByRole("button", { name: "Refresh sources" }).click();
     await expect(library.getByText("Search index ready.")).toBeVisible();
     const desk = page.getByRole("region", { name: "Ask a better question." });
